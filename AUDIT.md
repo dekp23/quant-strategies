@@ -79,18 +79,18 @@ Net of 5 bps costs, one day of delay, only the years after publication. **Nothin
 
 | Strategy | From | Sharpe | t | Tested |
 |---|---|--:|--:|---|
-| aqr-tsmom | 2013 | 0.39 | 1.47 | against zero |
+| aqr-tsmom | 2013 | 0.36 | 1.33 | against zero |
 | aqr-carry-currency | 2019 | 0.25 | 0.73 | against zero |
-| thorp-kelly-sizing | 2008 | 0.60 | 0.71 | alpha against equal weight |
-| aqr-century-trend | 2018 | 0.18 | 0.55 | against zero |
+| thorp-kelly-sizing | 2008 | 0.61 | 0.74 | alpha against equal weight |
+| aqr-century-trend | 2018 | 0.16 | 0.47 | against zero |
 | pairs-trading-gatev | 2012 | 0.14 | 0.54 | against zero |
 | aqr-momentum-rank | 2014 | 0.09 | 0.32 | against zero |
-| turtle-trading | 2009 | 0.00 | 0.02 | against zero |
+| turtle-trading | 2009 | -0.05 | -0.21 | against zero |
 | fama-french, size (ETFs) | 2005 | -0.09 | -0.42 | against zero |
-| bollerslev-variance-risk-premium | 2010 | 0.67 | -0.63 | alpha against SPY |
-| aqr-betting-against-beta | 2015 | -0.19 | -0.66 | against zero |
+| bollerslev-variance-risk-premium | 2010 | 0.68 | -0.64 | alpha against SPY |
+| aqr-betting-against-beta | 2015 | -0.19 | -0.65 | against zero |
 | fama-french, value (ETFs) | 2005 | -0.28 | -1.31 | against zero |
-| bridgewater-all-weather | 2013 | 0.13 | -1.46 | alpha against 60/40 |
+| bridgewater-all-weather | 2013 | 0.14 | -1.43 | alpha against 60/40 |
 | avellaneda-lee-stat-arb | 2012 | -0.39 | -1.49 | against zero |
 
 Of the 86 WorldQuant alphas, one had |t| of 2 or more, where chance gives about four. None cleared the corrected bar.
@@ -110,11 +110,13 @@ The table above is from before this version. First live run on 16 December 2026,
 | crypto-trend | 2022 | 0.36 | 1.04 | alpha against holding the coins |
 | commodity-momentum | 2011 | 0.11 | 0.43 | against zero |
 | top-mix (version 3.2) | 2022 | -0.01 | -0.60 | alpha against holding everything |
-| top-mix-cash (version 3.2) | 2022 | 0.29 | 0.43 | alpha against holding everything |
+| top-mix-cash (version 3.2) | 2022 | 0.30 | 0.43 | alpha against holding everything |
 
 `top-mix` passed none of its 7 checks: $500 became $488, behind T-bills ($610) and SPY ($772), and better than only 42% of blind picks. Its paper trial started on 16 December 2026.
 
 The run showed one fault, now fixed: `futures-curve` ran while the market was open and compared live near months with older far months. On a day when gold fell 2% that made its yearly roll cost look larger than it was. It now uses the closes of one finished session and only contracts that traded.
+
+**The risk-free rate was too coarse, now fixed.** Ken French's daily file rounds to 0.01% a day, so 2003, 2009 to 2017 and 2021 had a rate of zero. All strategies now use his monthly file. The affected strategies were run again on the saved prices of 16 December 2026: the tables on this page hold the corrected numbers, and no verdict changed.
 
 ## Still open
 
