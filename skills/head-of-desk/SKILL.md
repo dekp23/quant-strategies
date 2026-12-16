@@ -1,6 +1,6 @@
 ---
 name: head-of-desk
-description: Runs a paper trading desk: the data bots, the strategies and the paper book in this repo, plus nine optional desk skills that need outside tools. Use when the user says "run the desk", "start the fund", "night shift", "morning brief" or "what passed today". Hands work to each desk in a fixed order, keeps every hand-off as a file, kills what fails and sends one brief. Paper only.
+description: Runs a paper trading desk with the data bots, the strategies and the paper book in this repo, plus nine optional desk skills that need outside tools. Use when the user says "run the desk", "start the fund", "night shift", "morning brief" or "what passed today". Hands work to each desk in a fixed order, keeps every hand-off as a file, kills what fails and sends one brief. Paper only.
 ---
 
 # Head of desk

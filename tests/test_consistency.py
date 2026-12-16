@@ -30,6 +30,8 @@ def test_frontmatter(p):
     fm = re.match(r"---\nname: (.+)\ndescription: (.+)\n---\n", s)
     assert fm and fm.group(1) == p.parent.name
     assert "Use when" in fm.group(2) and len(fm.group(2)) <= 1024
+    # an unquoted ": " or " #" is not valid in a one-line YAML value, and strict readers then drop the skill
+    assert ": " not in fm.group(2) and " #" not in fm.group(2)
 
 
 @pytest.mark.parametrize("p", [p for p in SKILLS if "skills" not in p.parts[-3]], ids=[p.parent.name for p in SKILLS if "skills" not in p.parts[-3]])
