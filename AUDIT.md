@@ -116,6 +116,8 @@ The table above is from before this version. First live run on 16 December 2026,
 
 The run showed one fault, now fixed: `futures-curve` ran while the market was open and compared live near months with older far months. On a day when gold fell 2% that made its yearly roll cost look larger than it was. It now uses the closes of one finished session and only contracts that traded.
 
+**Known mixes.** `top-mix mixes` compares six known recipes with half SPY, half T-bills from August 2007 to 15 December 2026. None is proven better: the best t-stat is 2.17 (Permanent Portfolio) against a bar of 2.64, and every one had a lower return per risk than the plain mix in the second half.
+
 **The risk-free rate was too coarse, now fixed.** Ken French's daily file rounds to 0.01% a day, so 2003, 2009 to 2017 and 2021 had a rate of zero. All strategies now use his monthly file. The affected strategies were run again on the saved prices of 16 December 2026: the tables on this page hold the corrected numbers, and no verdict changed.
 
 ## Still open

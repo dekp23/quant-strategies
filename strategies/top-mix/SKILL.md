@@ -1,6 +1,6 @@
 ---
 name: top-mix
-description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of six accounts side by side, one of them a plain SPY and T-bill mix. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", "SPY and T-bill mix", or "how is my $500 trial doing".
+description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of six accounts side by side, one of them a plain SPY and T-bill mix. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", "SPY and T-bill mix", "find a better mix", or "how is my $500 trial doing".
 ---
 
 # top-mix
@@ -21,6 +21,7 @@ python -m pip install -r strategies/requirements.txt
 python strategies/top-mix/strategy.py
 python strategies/top-mix/strategy.py trial --capital 500
 python strategies/top-mix/strategy.py spy-bills --spy-share 60
+python strategies/top-mix/strategy.py mixes
 ```
 
 On Windows, double-click `top_mix.cmd`: it runs the suite and starts or checks the trial.
@@ -32,6 +33,10 @@ It prints, for 2022 to today: the result of each start year, 2,000 portfolios wi
 ## SPY and T-bills
 
 `spy-bills` shows five splits since 2000 with their worst falls. It is the plain alternative to beat. Show the table, do not choose the split for the user.
+
+## Known mixes
+
+`mixes` compares six known recipes with half SPY, half T-bills since 2007: 60/40 US and world, SPY with Treasuries, the Permanent Portfolio, the public version of All Weather, and SPY with a 10-month trend rule. The list was fixed before any result was seen. Do not add mixes until one wins: every extra try raises the bar, and the bar is in the code. On 16 December 2026 none was proven better.
 
 ## The paper trial
 

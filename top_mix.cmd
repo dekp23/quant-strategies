@@ -16,6 +16,10 @@ echo ---------------- SPY and T-bills ----------------
 ".venv\Scripts\python.exe" strategies\top-mix\strategy.py spy-bills --capital 500 > out\top-mix_spy-bills.txt 2>&1
 type out\top-mix_spy-bills.txt
 echo.
+echo ---------------- known mixes ----------------
+".venv\Scripts\python.exe" strategies\top-mix\strategy.py mixes --capital 500 > out\top-mix_mixes.txt 2>&1
+type out\top-mix_mixes.txt
+echo.
 echo ---------------- paper trial ----------------
 ".venv\Scripts\python.exe" strategies\top-mix\strategy.py trial --capital 500 > out\top-mix_trial.txt 2>&1
 type out\top-mix_trial.txt

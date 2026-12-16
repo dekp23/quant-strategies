@@ -142,3 +142,19 @@ def test_splits_of_spy_and_bills(m, monkeypatch, tmp_path, capsys):
     assert list(t) == ["0", "25", "50", "75", "100"] and " 0%" in t["0"]
     fall = [int(ln.split("$")[1].split()[1].strip("%")) for ln in t.values()]
     assert fall == sorted(fall, reverse=True)                # more SPY, deeper falls
+
+
+def test_known_mixes(m, monkeypatch, tmp_path, capsys):
+    for w in m.MIXES.values():
+        assert w == "trend" or 0 < sum(w.values()) <= 1 + 1e-9
+    px = synthetic.prices(["SPY", "EFA", "IEF", "TLT", "GLD", "DBC"], "2006-07-03")
+    d = bt.rebalance_dates(px.index, px.index[0])
+    full = m.mix_weights(px, d)["SPY with 10-month trend"]["SPY"]
+    assert set(full.unique()) == {0.0, 1.0} and full.iloc[:9].eq(0).all()
+    for cut in (40, 111, 200):                               # only prices up to the decision
+        assert m.mix_weights(px.loc[:d[cut]], d[:cut + 1])["SPY with 10-month trend"]["SPY"].equals(full.iloc[:cut + 1])
+    synthetic.install(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "argv", ["x", "mixes"])
+    m.main()
+    out = capsys.readouterr().out
+    assert "needs a t-stat of 2.64" in out and all(k in out for k in m.MIXES)
