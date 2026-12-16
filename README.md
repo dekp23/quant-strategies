@@ -10,6 +10,8 @@ This is a fork of [Carm1ne6/quant-strategies](https://github.com/Carm1ne6/quant-
 
 Most strategies will be killed. The pass test looks only at the years after each source was published, after costs, with every signal traded one day late. Published edges usually shrink after publication, and a small ETF or large-cap universe shrinks them further. An empty paper book is a normal result.
 
+In the first full live run, on 16 December 2026, **no strategy passed**. The numbers are in [AUDIT.md](AUDIT.md#first-live-run-16-december-2026).
+
 The numbers come from free data and simplified universes. They tell you whether an idea deserves more work. They do not tell you that it makes money.
 
 ## Quick start
@@ -21,6 +23,8 @@ python strategies/aqr-tsmom/strategy.py
 python bots/macro-regime/bot.py
 python strategies/paper-book/strategy.py      # after the strategies, on the same day
 ```
+
+On Windows you can also double-click `live_check.cmd`. It sets up Python packages, runs the tests, then runs every bot and strategy once.
 
 The two SEC bots need a real contact, as the SEC asks: `export SEC_USER_AGENT="Your Name you@your-domain.com"`.
 
@@ -83,7 +87,7 @@ With 13 tests, pure noise shows at least one PASS about one time in four. Treat 
 | [vix-term-structure](bots/vix-term-structure/SKILL.md) | The VIX curve and its percentiles | Cboe |
 | [short-volume](bots/short-volume/SKILL.md) | Daily short volume against its average | FINRA |
 | [factor-monitor](bots/factor-monitor/SKILL.md) | Recent returns of the classic factors | Ken French, AQR |
-| [crypto-funding-oi](bots/crypto-funding-oi/SKILL.md) | Perpetual funding and open interest | Binance, Bybit or OKX |
+| [crypto-funding-oi](bots/crypto-funding-oi/SKILL.md) | Perpetual funding and open interest (Binance and Bybit do not serve the US) | Binance, Bybit or OKX |
 | [options-positioning](bots/options-positioning/SKILL.md) | Put/call ratios, big strikes, skew | Yahoo Finance |
 | [earnings-calendar-drift](bots/earnings-calendar-drift/SKILL.md) | Next reports and the last reaction | Yahoo Finance |
 

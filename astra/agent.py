@@ -6,6 +6,7 @@
     python astra/agent.py --effort default     # omit the reasoning setting (persistent reasoning)
     python astra/agent.py --dry-run            # no API, no key: a script runs every bot and strategy on real data
     python astra/agent.py --dry-run --quick    # the same with one bot and one strategy
+    python astra/agent.py --dry-run --only sec-13f-tracker,crypto-funding-oi
 
 The model gets six tools: list_skills, read_skill, run, read_file, write_file, finish.
 It can only run bots/<name>/bot.py, strategies/<name>/strategy.py and strategies/worldquant-101-alphas/run.py,
@@ -234,9 +235,10 @@ TOOLS = [
 class FakeModel:
     """Scripted stand-in for the API: proves tools, files and the loop without a key or a network call to OpenAI."""
 
-    def __init__(self, desk, quick=False):
+    def __init__(self, desk, quick=False, only=None):
         self.desk = desk
         self.quick = quick
+        self.only = only
         self.gen = self._script()
         self.results = {}
 
@@ -245,6 +247,8 @@ class FakeModel:
         yield ("list_skills", {})
         yield ("read_skill", {"name": "head-of-desk"})
         names = ["macro-regime", "aqr-tsmom"] if self.quick else sorted((n for n, v in d.items.items() if v["script"]), key=lambda n: (d.items[n]["kind"] != "bot", n == "paper-book", n))
+        if self.only:
+            names = self.only
         memo = ["# Astra dry-run memo " + d.date, "", "Scripted run, no model. The tool outputs below are real.", ""]
         done = []
         for n in names:
@@ -344,7 +348,9 @@ def main():
     ap.add_argument("--max-steps", type=int, default=300, help="cap on model turns (default 300)")
     ap.add_argument("--dry-run", action="store_true", help="scripted fake model, no API and no key: runs every bot and strategy")
     ap.add_argument("--quick", action="store_true", help="with --dry-run: only macro-regime and aqr-tsmom")
+    ap.add_argument("--only", default="", help="with --dry-run: comma list of bots and strategies to run")
     a = ap.parse_args()
+    only = [x.strip() for x in a.only.split(",") if x.strip()]
 
     for s in (sys.stdout, sys.stderr):
         try:
@@ -353,6 +359,9 @@ def main():
             pass
 
     desk = Desk()
+    bad = [x for x in only if not desk.items.get(x, {}).get("script")]
+    if bad:
+        sys.exit(f"nothing to run for: {', '.join(bad)}")
     desk.out.mkdir(parents=True, exist_ok=True)
     _LOG = desk.out / "agent.log"
 
@@ -361,7 +370,7 @@ def main():
     instructions = f"Today's date: {desk.date}\n\n{agents}\n\n---\n\n{night}"
 
     if a.dry_run:
-        model = FakeModel(desk, a.quick)
+        model = FakeModel(desk, a.quick, only)
         log(f"dry run, {len(desk.items)} skills on disk, output in {desk._rel(desk.out)}/")
     else:
         if not os.environ.get("OPENAI_API_KEY"):

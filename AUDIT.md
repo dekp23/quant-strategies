@@ -18,7 +18,7 @@ Audited: commit `0338f66` ("2.1.0", 12 December 2026). Every item was checked ag
 | 10 | `_lib/data.py` | Tickers without data disappeared silently | A printed warning, also for stale prices |
 | 11 | `turtle-trading` | A trade stopped out on its entry day was not counted | Counted when the close is through the stop. The true range seed also used 21 days, not 20 |
 | 12 | `almgren-chriss-execution` | The paper defines the half-life as 1/kappa. The document said so, the code printed ln 2/kappa | Prints 1/kappa, with a note on what it means |
-| 13 | `sec-13f-tracker` | A stock split read as a huge purchase by every holder. Funds on different quarters were mixed in the consensus | Likely splits adjusted and named, only the newest quarter compared |
+| 13 | `sec-13f-tracker` | A stock split read as a huge purchase by every holder. Funds on different quarters were mixed in the consensus | Splits adjusted and named (see item 37), only the newest quarter compared |
 | 14 | `crypto-funding-oi` | Annualised every rate as if funding were paid every 8 hours | Uses the contract's own period when the exchange gives it |
 | 15 | `macro-regime` | Printed a "5-year percentile" for the high-yield spread, but FRED only serves 3 years of it since April 2026 | Prints the history really used |
 
@@ -59,9 +59,47 @@ Firm logos and the promotional banner were removed: they suggested a connection 
 
 The formulas for the published rules are mostly faithful, substitutions are disclosed in each SKILL.md, survivorship bias is stated, no look-ahead was found beyond items 4, 8 and 9, no script can place an order, and the agent's file and argument checks were sound.
 
+## First live run, 16 December 2026
+
+Run on a Windows PC with real data: 24 of 25 scripts finished. It confirmed the data paths and found five more problems. The first one was introduced by this fork, not by the original.
+
+| # | Where | Problem | Change |
+|--:|---|---|---|
+| 37 | `sec-13f-tracker` | The split detection added in item 13 guessed from share counts and prices. On real filings it flagged 231 stocks, nearly all of them wrongly: a 2-for-1 split (Monster) looks the same as a stock that fell while funds bought it (KLA, whose split was a quarter earlier) | A split needs evidence: Yahoo's split calendar, or a fund holding exactly the multiple, and a price that fits |
+| 38 | `sec-13f-tracker` | Exxon Mobil got a new CUSIP and appeared as both one of the most sold and one of the most bought stocks | Old and new identifiers are joined when name and price match, otherwise left out and named |
+| 39 | `crypto-funding-oi` | OKX answered with spot prices, so the bot found no perpetuals. Binance and Bybit do not serve the US | Asks for swaps, and says plainly when an exchange does not serve your location |
+| 40 | `aqr-carry-currency` | FRED's euro and sterling rates ended in January 2026, and the January rate was still traded in December | A currency is dropped once its rate is about three months overdue |
+| 41 | `insider-buys` | The header named two filing days, but the cap of 700 filings covered only the newest one | Cap 2,500, and the header names only the days that were read |
+
+### Strategy results of that run
+
+Net of 5 bps costs, one day of delay, only the years after publication. **Nothing passed, so the paper book is empty.**
+
+| Strategy | From | Sharpe | t | Tested |
+|---|---|--:|--:|---|
+| aqr-tsmom | 2013 | 0.39 | 1.47 | against zero |
+| aqr-carry-currency | 2019 | 0.25 | 0.73 | against zero |
+| thorp-kelly-sizing | 2008 | 0.60 | 0.71 | alpha against equal weight |
+| aqr-century-trend | 2018 | 0.18 | 0.55 | against zero |
+| pairs-trading-gatev | 2012 | 0.14 | 0.54 | against zero |
+| aqr-momentum-rank | 2014 | 0.09 | 0.32 | against zero |
+| turtle-trading | 2009 | 0.00 | 0.02 | against zero |
+| fama-french, size (ETFs) | 2005 | -0.09 | -0.42 | against zero |
+| bollerslev-variance-risk-premium | 2010 | 0.67 | -0.63 | alpha against SPY |
+| aqr-betting-against-beta | 2015 | -0.19 | -0.66 | against zero |
+| fama-french, value (ETFs) | 2005 | -0.28 | -1.31 | against zero |
+| bridgewater-all-weather | 2013 | 0.13 | -1.46 | alpha against 60/40 |
+| avellaneda-lee-stat-arb | 2012 | -0.39 | -1.49 | against zero |
+
+Of the 86 WorldQuant alphas, one had |t| of 2 or more, where chance gives about four. None cleared the corrected bar.
+
+The result does not hang on the strict settings. With no costs and no delay, only `avellaneda-lee-stat-arb` passes (t 2.09), and it trades 33 times its capital a year: 5 bps of cost and one day of delay turn its t into -1.49.
+
+This does not prove that the published strategies are dead. It says that these simplified versions, on 16 ETFs or 65 large stocks, show no reliable edge.
+
 ## Still open
 
-- **Not run on live data.** The audit had no access to the market data hosts. The strategies were tested on synthetic prices only. The bots' download and parsing code was read, not run: only the split, funding-period and SEC contact changes have tests.
+- **One live run.** It was on one day and one PC. The strategy numbers were not compared with an independent backtest, except that the momentum factor correlates 0.82 with Ken French's and the rebuilt Fama-French factors match the published ones.
 - **Survivorship bias.** The 65 stocks are today's large caps. Free data cannot fix this. It flatters all five stock strategies.
 - **The holdout is not pure.** The rules predate the test years, but the ETF lists, windows and defaults were chosen recently by people who knew the history.
 - **No borrow fees** on shorts, no taxes, flat costs per trade.
