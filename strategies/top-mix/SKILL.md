@@ -1,6 +1,6 @@
 ---
 name: top-mix
-description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of six accounts side by side, one of them a plain SPY and T-bill mix. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", "SPY and T-bill mix", "find a better mix", or "how is my $500 trial doing".
+description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of seven accounts side by side, with a plain SPY and T-bill mix and the Permanent Portfolio among them. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", "SPY and T-bill mix", "find a better mix", or "how is my $500 trial doing".
 ---
 
 # top-mix
@@ -40,7 +40,7 @@ It prints, for 2022 to today: the result of each start year, 2,000 portfolios wi
 
 ## The paper trial
 
-`trial` starts six paper accounts with the same capital: top picks, top picks or cash, everything in the list, SPY, T-bills, and a fixed split of SPY and T-bills (`--spy-share`, 50 by default, fixed once the account exists). The same command later checks them, and trades once after each month end. Prices are the newest on Yahoo. It cannot be restarted.
+`trial` starts seven paper accounts with the same capital: top picks, top picks or cash, everything in the list, SPY, T-bills, the Permanent Portfolio, and a fixed split of SPY and T-bills (`--spy-share`, 50 by default, fixed once the account exists). The same command later checks them, and trades once after each month end. Prices are the newest on Yahoo. It cannot be restarted.
 
 ## Pass test
 

@@ -69,7 +69,7 @@ def test_rebalance_never_spends_more_than_it_has(m):
 
 def test_trial(m, monkeypatch, tmp_path, capsys):
     synthetic.install(monkeypatch, tmp_path)
-    last = synthetic.prices(m.COINS + m.ETFS + ["SPY"], "2026-01-01").iloc[-1]
+    last = synthetic.prices(m.COINS + m.ETFS + ["SPY", "TLT"], "2026-01-01").iloc[-1]
     move, splits = {"x": 1.0}, pd.DataFrame(index=pd.DatetimeIndex([]))
     box = dict(splits=splits, div=splits)
     monkeypatch.setattr(m, "latest", lambda t: ({k: float(last[k]) * move["x"] for k in t}, box["splits"], box["div"]))
@@ -109,26 +109,33 @@ def test_trial_trades_once_after_a_month_end(m, monkeypatch, tmp_path, capsys):
         m.main()
     assert capsys.readouterr().out.count("new month") == 1
     J = json.loads((tmp_path / "paper/top-mix.json").read_text())
+    for k in (m.MIXED, m.PERMANENT):                         # put back on the fixed weights at the new month
+        x, w = J["lanes"][k], m.fixed_weights(J)[k]
+        assert x["fees"] > 500 * sum(w.values()) * 0.001 + 1e-6 and set(x["units"]) == set(w)
     assert J["decided"] == "2026-11-30" and all(lane["cash"] > -1e-6 for lane in J["lanes"].values())
 
 
 def test_the_spy_and_bill_account_joins_a_running_trial(m, monkeypatch, tmp_path):
     synthetic.install(monkeypatch, tmp_path)
-    last = synthetic.prices(m.COINS + m.ETFS + ["SPY"], "2026-01-01").iloc[-1]
+    last = synthetic.prices(m.COINS + m.ETFS + ["SPY", "TLT"], "2026-01-01").iloc[-1]
     none = pd.DataFrame(index=pd.DatetimeIndex([]))
     monkeypatch.setattr(m, "latest", lambda t: ({k: float(last[k]) for k in t}, none, none))
     monkeypatch.setattr(sys, "argv", ["x", "trial"])
     f = tmp_path / "paper/top-mix.json"
     m.main()
     J = json.loads(f.read_text())
-    del J["lanes"][m.MIXED], J["spy_share"], J["marks"][0][m.MIXED]
+    for k in (m.MIXED, m.PERMANENT):
+        del J["lanes"][k], J["marks"][0][k]
+    del J["spy_share"]
     f.write_text(json.dumps(J))
     monkeypatch.setattr(sys, "argv", ["x", "trial", "--spy-share", "60"])
     m.main()
     K = json.loads(f.read_text())
     x = K["lanes"][m.MIXED]
     assert x["units"]["SPY"] * last["SPY"] == pytest.approx(300, abs=0.5) and x["cash"] == pytest.approx(200, abs=0.5)
-    assert K["lanes"]["top picks"] == J["lanes"]["top picks"]
+    assert all(K["lanes"][k] == J["lanes"][k] for k in J["lanes"])
+    q = K["lanes"][m.PERMANENT]
+    assert set(q["units"]) == {"SPY", "TLT", "GLD"} and all(u * last[t] == pytest.approx(125, abs=0.3) for t, u in q["units"].items()) and q["cash"] == pytest.approx(125, abs=0.3)
     monkeypatch.setattr(sys, "argv", ["x", "trial", "--spy-share", "90"])
     m.main()
     assert json.loads(f.read_text())["spy_share"] == 0.6      # fixed once it exists

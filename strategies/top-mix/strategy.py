@@ -33,12 +33,13 @@ ETFS = ["USO", "UGA", "UNG", "GLD", "SLV", "PPLT", "PALL", "CPER", "CORN", "SOYB
 PUBLISHED = 2021                            # commodity momentum 2007, crypto momentum 2021
 START = "2021-12-31"
 N_COINS, N_ETFS = 2, 3
-MIXED = "SPY + T-bills"
+MIXED, PERMANENT = "SPY + T-bills", "Permanent Portfolio"
 M_COINS, M_ETFS = 1, 12
 MIN_T = 2.24                                # two versions are tested, so the 5% chance of luck is shared
 LANES = {"top picks": "the strongest 2 coins and 3 commodities", "top picks or cash": "the same, but the share of a falling pick stays in cash",
          "hold everything": "all coins and commodities in the list", "SPY": "the US stock market", "T-bills": "no risk",
-         "SPY + T-bills": "a fixed split, put back in place once a month"}
+         "SPY + T-bills": "a fixed split, put back in place once a month",
+         "Permanent Portfolio": "a quarter each in SPY, long Treasuries, gold and T-bills"}
 
 
 def costs(cols, coin_bps, etf_bps):
@@ -294,12 +295,17 @@ def rebalance(lane, w, p, cost):
     lane["fees"] += fee
 
 
+def fixed_weights(J):
+    """The accounts that do not pick: the same weights every month, the rest in T-bills."""
+    return {MIXED: {"SPY": J["spy_share"]}, PERMANENT: MIXES[PERMANENT]}
+
+
 def trial(a):
     f = path()
     J = json.loads(f.read_text(encoding="utf-8")) if f.is_file() else None
     px = load((pd.Timestamp(data.run_date()) - pd.DateOffset(months=15)).strftime("%Y-%m-%d"))
     ends = bt.rebalance_dates(px.index, px.index[0])
-    cost = costs(list(px.columns) + ["SPY"], a.coin_bps, a.etf_bps)
+    cost = costs(list(px.columns) + ["SPY", "TLT"], a.coin_bps, a.etf_bps)
     today = data.run_date()
     rate = float(data.fred("DTB3").iloc[-1]) / 100
     held = set() if J is None else {t for lane in J["lanes"].values() for t in lane["units"]}
@@ -308,9 +314,9 @@ def trial(a):
     if J is None or new_month:
         W = {k: w.iloc[0] for k, w in targets(px, px.index[-1:] if J is None else ends[-1:]).items()}
         held |= {t for w in W.values() for t in w[w > 0].index}
-    p, splits, div = latest(held | {"SPY"})
+    p, splits, div = latest(held | {"SPY"} | set(MIXES[PERMANENT]))
     if J is None:
-        J = dict(started=today, capital=a.capital, decided=str(px.index[-1].date()), marks=[], lanes={k: dict(cash=a.capital, units={}, fees=0.0) for k in LANES if k != MIXED})
+        J = dict(started=today, capital=a.capital, decided=str(px.index[-1].date()), marks=[], lanes={k: dict(cash=a.capital, units={}, fees=0.0) for k in LANES if k not in (MIXED, PERMANENT)})
         rebalance(J["lanes"]["SPY"], {"SPY": 1.0}, p, cost)
         print(f"paper trial started: ${a.capital:,.0f} in each of {len(LANES)} accounts, no real money\nsaved in {f}\n")
     else:
@@ -324,14 +330,16 @@ def trial(a):
             rebalance(J["lanes"][k], w, p, cost)
         if new_month:
             J["decided"] = str(ends[-1].date())
-            if MIXED in J["lanes"]:
-                rebalance(J["lanes"][MIXED], {"SPY": J["spy_share"]}, p, cost)
+            for k, w in fixed_weights(J).items():
+                if k in J["lanes"]:
+                    rebalance(J["lanes"][k], w, p, cost)
             print(f"new month: traded on the ranking of {J['decided']}\n")
-    if MIXED not in J["lanes"]:             # also added to a trial that began before this account existed
-        J["spy_share"] = a.spy_share / 100
-        J["lanes"][MIXED] = dict(cash=J["capital"], units={}, fees=0.0, started=today)
-        rebalance(J["lanes"][MIXED], {"SPY": J["spy_share"]}, p, cost)
-        print(f"new paper account: {a.spy_share:g}% SPY, {100 - a.spy_share:g}% T-bills\n")
+    J.setdefault("spy_share", a.spy_share / 100)
+    for k, w in fixed_weights(J).items():
+        if k not in J["lanes"]:             # also added to a trial that began before this account existed
+            J["lanes"][k] = dict(cash=J["capital"], units={}, fees=0.0, started=today)
+            rebalance(J["lanes"][k], w, p, cost)
+            print(f"new paper account, {k}: " + ", ".join(f"{100 * x:g}% {t}" for t, x in w.items()) + f", {100 * (1 - sum(w.values())):g}% T-bills\n")
     J["marks"] = [m for m in J["marks"] if m["date"] != today] + [dict(date=today, **{k: round(value(lane, p), 4) for k, lane in J["lanes"].items()})]
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
@@ -342,7 +350,7 @@ def trial(a):
     cap = J["capital"]
     print(pd.DataFrame([{"account": k, "value": f"${value(x, p):,.2f}", "result": f"{value(x, p) - cap:+,.2f}", "in %": f"{value(x, p) / cap - 1:+.1%}",
                          "worst fall": f"{(m[k] / m[k].cummax().clip(lower=cap) - 1).min():.1%}", "fees": f"${x['fees']:.2f}", "since": x.get("started", J["started"]), "what": LANES[k]} for k, x in J["lanes"].items()]).to_string(index=False))
-    for k in ("top picks", "top picks or cash", MIXED):
+    for k in ("top picks", "top picks or cash", MIXED, PERMANENT):
         x = J["lanes"][k]
         parts = [f"{t} ${u * p[t]:,.2f} ({u:.6g})" for t, u in sorted(x["units"].items(), key=lambda z: -z[1] * p[z[0]])]
         print(f"\n{k}: " + ", ".join(parts + [f"cash ${x['cash']:,.2f}"]))
