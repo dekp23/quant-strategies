@@ -17,7 +17,7 @@ import pandas as pd
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import get_json, head, http_get, money, table, write_out  # noqa: E402
+from _common import get_json, head, http_get, money, require_sec_contact, table, write_out  # noqa: E402
 
 BASE = "https://www.sec.gov/Archives/edgar/daily-index"
 _lock, _last = threading.Lock(), [0.0]
@@ -44,8 +44,8 @@ def index_days(n):
             idx = get_json(f"{BASE}/{year}/QTR{q}/index.json", ttl_hours=1)
             names = sorted((i["name"] for i in idx["directory"]["item"] if i["name"].startswith("company.")), reverse=True)
             out += [(nm.split(".")[1], f"{BASE}/{year}/QTR{q}/{nm}") for nm in names]
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"  EDGAR index {year} QTR{q} not read: {e}")
         if len(out) >= n:
             break
         q -= 1
@@ -114,6 +114,7 @@ def main():
     ap.add_argument("--min-dollars", type=float, default=25000, help="ignore buys smaller than this per trade line")
     ap.add_argument("--top", type=int, default=15)
     a = ap.parse_args()
+    require_sec_contact()
     days = index_days(a.days)
     if not days:
         sys.exit("no EDGAR daily index found")

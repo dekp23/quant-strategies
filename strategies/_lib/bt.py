@@ -1,27 +1,39 @@
-"""Small backtest and metrics module shared by every strategy.
+"""Small backtest, metrics and verdict module shared by every strategy.
 
-Conventions: a weight set decided with data up to the close of day d is traded
-at that close (cost charged then) and earns the returns of day d+1 onward.
-Costs are `cost_bps` per unit of traded notional (each side).
+Conventions
+  * A weight set decided with data up to the close of day d is traded at the close of day d + lag (lag = 1 by
+    default: a close cannot be both observed and traded) and earns returns from the next day on.
+  * Costs are `cost_bps` per unit of traded notional (each side).
+  * Sharpe ratios are on returns in excess of cash. Series that are already excess or self-financing are used
+    as they are; series that hold capital (`funded`) have the risk-free rate taken off first.
 """
+import json
+
 import numpy as np
 import pandas as pd
 
-from .data import OUT
+from . import data
+
+HOLDOUT_MIN_YEARS = 3.0     # shorter than this: INSUFFICIENT
+HOLDOUT_MIN_T = 2.0         # t-stat the post-publication years must reach
+MAX_GROSS = 1.0             # house rule "no leverage": sum of absolute weights in the paper book
+MAX_RISK = 0.005            # house rule "0.5% risk per trade": loss of one position on a 2-sigma day
 
 
-def metrics(ret, turnover=None, ppy=252):
+def metrics(ret, turnover=None, ppy=252, rf=None):
+    """Summary statistics. rf: cash returns to take off before the Sharpe ratio (None = already excess)."""
     r = pd.Series(ret).dropna()
     if len(r) < 20:
         return dict(cagr=np.nan, vol=np.nan, sharpe=np.nan, maxdd=np.nan, turnover=turnover, days=len(r))
     eq = (1 + r).cumprod()
     years = len(r) / ppy
-    sd = r.std()
+    ex = r if rf is None else r - rf.reindex(r.index).fillna(0.0)
+    sd = ex.std()
     return dict(
-        cagr=eq.iloc[-1] ** (1 / years) - 1,
-        vol=sd * np.sqrt(ppy),
-        sharpe=r.mean() / sd * np.sqrt(ppy) if sd > 0 else np.nan,
-        maxdd=(eq / eq.cummax() - 1).min(),
+        cagr=eq.iloc[-1] ** (1 / years) - 1 if eq.iloc[-1] > 0 else -1.0,
+        vol=r.std() * np.sqrt(ppy),
+        sharpe=ex.mean() / sd * np.sqrt(ppy) if sd > 0 else np.nan,
+        maxdd=(eq / eq.cummax().clip(lower=1.0) - 1).min(),       # the starting capital is the first peak
         turnover=turnover,
         days=len(r),
         start=r.index[0].date(),
@@ -29,10 +41,10 @@ def metrics(ret, turnover=None, ppy=252):
     )
 
 
-def run_weights(rets, targets, cost_bps=5.0):
+def run_weights(rets, targets, cost_bps=5.0, lag=1):
     """Rebalance to `targets` (rows = decision dates, columns = assets) and let weights drift between dates.
 
-    Returns (net daily return Series, annual one-way turnover as a multiple of capital).
+    Returns (net daily return Series, traded notional per year as a multiple of capital, buys plus sells).
     """
     rets = rets.fillna(0.0)
     cols = rets.columns
@@ -41,35 +53,32 @@ def run_weights(rets, targets, cost_bps=5.0):
     R = rets.values
     idx = rets.index
     pos = {d: i for i, d in enumerate(idx)}
-    reb = {pos[d]: tg.loc[d].values for d in tg.index}
+    reb = {pos[d] + lag: tg.loc[d].values.astype(float) for d in tg.index if pos[d] + lag < len(idx)}
     w = np.zeros(len(cols))
     out = np.zeros(len(idx))
     traded = 0.0
     cost = cost_bps / 1e4
     for i in range(len(idx)):
         if i in reb:
-            new = reb[i]
-            t = np.abs(new - w).sum()
+            t = np.abs(reb[i] - w).sum()
             traded += t
             out[i] -= t * cost
-            w = new.copy()
-        elif i > 0:
-            pass
+            w = reb[i].copy()
         if i + 1 < len(idx):
             r = R[i + 1]
             pr = float(w @ r)
             out[i + 1] += pr
-            w = w * (1 + r) / (1 + pr) if (1 + pr) > 1e-9 else w
+            if 1 + pr > 1e-9:
+                w = w * (1 + r) / (1 + pr)
     first = min(reb) if reb else 0
     ser = pd.Series(out, index=idx).iloc[first:]
-    years = max(len(ser) / 252, 1e-9)
-    return ser, traded / years
+    return ser, traded / max(len(ser) / 252, 1e-9)
 
 
-def run_daily(rets, W, cost_bps=5.0):
-    """Daily target weights W (same index as rets): weights at the close of d earn day d+1."""
+def run_daily(rets, W, cost_bps=5.0, lag=1):
+    """Daily target weights W (same index as rets), decided at the close of d and traded `lag` days later."""
     rets = rets.fillna(0.0)
-    W = W.reindex(index=rets.index, columns=rets.columns).fillna(0.0)
+    W = W.reindex(index=rets.index, columns=rets.columns).fillna(0.0).shift(lag, fill_value=0.0)
     gross = (W.shift(1) * rets).sum(axis=1)
     trade = W.diff().abs().sum(axis=1)
     trade.iloc[0] = W.iloc[0].abs().sum()
@@ -81,23 +90,108 @@ def run_daily(rets, W, cost_bps=5.0):
     return net, trade.sum() / max(len(net) / 252, 1e-9)
 
 
-def show(results, notes=None):  # values: (returns, turnover) or (returns, turnover, periods per year)
-    """Print one compact table. results: {name: (daily returns, turnover or None)}."""
+def show(results, notes=None, rf=None, funded=()):
+    """Print one compact table. results: {name: (returns, turnover or None[, periods per year])}.
+
+    `funded` names the rows that hold capital: their Sharpe ratio is computed after taking off `rf`.
+    """
     print(f"{'':28s}{'CAGR':>8s}{'Vol':>8s}{'Sharpe':>8s}{'MaxDD':>8s}{'Turn/yr':>9s}  period")
     for name, val in results.items():
         ret, to = val[0], val[1]
         ppy = val[2] if len(val) > 2 else 252
-        m = metrics(ret, to, ppy)
+        m = metrics(ret, to, ppy, rf if name in funded else None)
         tos = f"{to:8.1f}x" if to is not None and not pd.isna(to) else "      n/a"
         per = f"{m.get('start', '')}..{m.get('end', '')}"
         print(f"{name[:27]:28s}{m['cagr']*100:7.1f}%{m['vol']*100:7.1f}%{m['sharpe']:8.2f}{m['maxdd']*100:7.1f}%{tos}  {per}")
+    print("note: Sharpe is on returns in excess of cash for every row")
     for n in notes or []:
         print("note:", n)
 
 
-def save_positions(slug, df):
-    OUT.mkdir(parents=True, exist_ok=True)
-    p = OUT / f"{slug}_positions.csv"
+# ---------------------------------------------------------------- the holdout test
+
+def holdout_stats(ret, published, rf=None, bench=None):
+    """Years after the source was published. Returns dict(years, sharpe, t, what).
+
+    Without `bench`, t tests the mean excess return. With `bench` (a long-only strategy), t tests the alpha of a
+    regression on the benchmark's excess return, so a rising market alone cannot pass a strategy.
+    """
+    r = pd.Series(ret).dropna()
+    r = r[r.index >= pd.Timestamp(year=published + 1, month=1, day=1)]
+    years = (r.index[-1] - r.index[0]).days / 365.25 if len(r) else 0.0
+    if len(r) < 60 or r.std() == 0:
+        return dict(years=years, sharpe=np.nan, t=np.nan, what="mean excess return", start=None, end=None)
+    cash = 0.0 if rf is None else rf.reindex(r.index).fillna(0.0)
+    y = r - cash
+    out = dict(years=years, sharpe=float(y.mean() / y.std() * np.sqrt(252)), start=str(r.index[0].date()), end=str(r.index[-1].date()))
+    if bench is None:
+        out.update(t=float(y.mean() / y.std() * np.sqrt(len(y))), what="mean excess return")
+        return out
+    x = (bench.reindex(r.index).fillna(0.0) - cash).values
+    X = np.column_stack([np.ones(len(x)), x])
+    b, *_ = np.linalg.lstsq(X, y.values, rcond=None)
+    e = y.values - X @ b
+    se = np.sqrt((e @ e) / (len(x) - 2) * np.linalg.inv(X.T @ X)[0, 0])
+    out.update(t=float(b[0] / se) if se > 1e-12 else 0.0, what="alpha against the benchmark")
+    return out
+
+
+def verdict(slug, ret, published, rf=None, bench=None, label=None):
+    """Print and save the pass test: PASS, KILL or INSUFFICIENT on the years after publication, net of costs."""
+    s = holdout_stats(ret, published, rf, bench)
+    if not np.isfinite(s["t"]) or s["years"] < HOLDOUT_MIN_YEARS:
+        v = "INSUFFICIENT"
+    else:
+        v = "PASS" if s["t"] >= HOLDOUT_MIN_T else "KILL"
+    s.update(slug=slug, label=label or slug, verdict=v, published=published, min_t=HOLDOUT_MIN_T, run_date=data.run_date())
+    print(f"\nVERDICT {s['label']}: {v}  years after publication ({published}): {s['start']}..{s['end']} ({s['years']:.1f} y), "
+          f"Sharpe {s['sharpe']:.2f}, t {s['t']:.2f} on {s['what']} (needs {HOLDOUT_MIN_T:g})")
+    _write_verdict(slug, s)
+    return v
+
+
+def no_verdict(slug, why):
+    """For tools that are not strategies: say so in the same machine-readable place."""
+    print(f"\nVERDICT {slug}: NOT A STRATEGY  {why}")
+    _write_verdict(slug, dict(slug=slug, label=slug, verdict="NOT A STRATEGY", why=why, run_date=data.run_date()))
+
+
+def _write_verdict(slug, s):
+    data.OUT.mkdir(parents=True, exist_ok=True)
+    clean = {k: (None if isinstance(v, float) and not np.isfinite(v) else v) for k, v in s.items()}
+    (data.OUT / f"{slug}_verdict.json").write_text(json.dumps(clean, indent=1), encoding="utf-8")
+
+
+# ---------------------------------------------------------------- output and small helpers
+
+def cap_gross(w, limit=MAX_GROSS):
+    """Scale weights down so that the sum of absolute weights is at most `limit` (never up)."""
+    g = float(np.abs(w).sum())
+    return w * (limit / g) if g > limit else w
+
+
+def save_positions(slug, df, rets=None):
+    """Write today's positions. A `weight` column also gets `paper_weight`, the same book inside the house limits.
+
+    rets: daily returns with the row names of df as columns, for the per-position risk limit.
+    """
+    if "weight" in df.columns:
+        df = df.copy()
+        pw = cap_gross(df["weight"])
+        if rets is not None:
+            df["daily_vol"] = rets.iloc[-60:].std().reindex(df.index)
+            live = pw[pw != 0]
+            worst = (live.abs() * 2 * df["daily_vol"].reindex(live.index)).max(skipna=False) if len(live) else 0.0
+            if not np.isfinite(worst):
+                print("WARNING a position has no recent prices: paper_weight is 0 for the whole strategy")
+                pw = pw * 0.0
+            elif worst > MAX_RISK:
+                pw = pw * (MAX_RISK / worst)                     # scale the whole book, so hedges keep their ratio
+        df["paper_weight"] = pw
+        print(f"gross exposure {df['weight'].abs().sum():.2f}x of capital; paper_weight in the csv: {pw.abs().sum():.2f}x, "
+              f"at most {MAX_GROSS:g}x in total and {MAX_RISK:.1%} lost per position on a 2-sigma day")
+    data.OUT.mkdir(parents=True, exist_ok=True)
+    p = data.OUT / f"{slug}_positions.csv"
     df.to_csv(p)
     print(f"positions written to {p}")
     return p
@@ -108,17 +202,36 @@ def ewm_vol(rets, com=60, ppy=261):
     return np.sqrt(rets.ewm(com=com, min_periods=com).var(bias=True) * ppy)
 
 
+def excess_index(rets, rf):
+    """Growth index of returns in excess of cash, NaN before an asset starts trading."""
+    ex = rets.sub(rf, axis=0)
+    idx = (1 + ex.fillna(0.0)).cumprod()
+    return idx.where(rets.notna().cummax() | rets.shift(-1).notna())
+
+
+def _months_back(index, dates, months):
+    """`months` earlier; a month-end trading day maps to the calendar month end, so 28 Feb goes to 31 Jan."""
+    index = pd.DatetimeIndex(index)
+    last = pd.Series(index, index=index).groupby([index.year, index.month]).transform("max")
+    out = []
+    for d in pd.DatetimeIndex(dates):
+        t = d - pd.DateOffset(months=months)
+        closed = d != index[-1] or (d + pd.offsets.BDay(1)).month != d.month
+        out.append(t + pd.offsets.MonthEnd(0) if closed and last.get(d) == d else t)
+    return pd.DatetimeIndex(out)
+
+
 def lookback_return(px, dates, months, skip_months=0):
     """Return of each column from (date - months) to (date - skip_months), sampled at `dates` (last price on or before)."""
     dates = pd.DatetimeIndex(dates)
-    end = px.reindex(dates - pd.DateOffset(months=skip_months), method="pad") if skip_months else px.reindex(dates, method="pad")
-    beg = px.reindex(dates - pd.DateOffset(months=months), method="pad")
-    out = pd.DataFrame(end.values / beg.values - 1.0, index=dates, columns=px.columns)
-    return out
+    end = px.reindex(_months_back(px.index, dates, skip_months) if skip_months else dates, method="pad")
+    beg = px.reindex(_months_back(px.index, dates, months), method="pad")
+    return pd.DataFrame(end.values / beg.values - 1.0, index=dates, columns=px.columns)
 
 
 def rebalance_dates(index, start):
-    """Month-end trading days from `start` on."""
-    from .data import month_ends
-    me = month_ends(index)
+    """Month-end trading days from `start` on. The last month counts only once it is complete."""
+    me = data.month_ends(index)
+    if len(me) and (me[-1] + pd.offsets.BDay(1)).month == me[-1].month:
+        me = me[:-1]
     return me[me >= pd.Timestamp(start)]

@@ -16,6 +16,7 @@ import pandas as pd
 from _lib import bt, cli, data
 
 SLUG = "turtle-trading"
+PUBLISHED = 2003
 MARKETS = ["SPY", "QQQ", "IWM", "EFA", "EEM", "TLT", "IEF", "GLD", "SLV", "USO", "UNG", "DBA", "UUP", "FXE", "FXY"]
 GROUPS = {"SPY": "equity", "QQQ": "equity", "IWM": "equity", "EFA": "equity", "EEM": "equity",
           "TLT": "bonds", "IEF": "bonds", "GLD": "metals", "SLV": "metals", "USO": "energy", "UNG": "energy",
@@ -33,7 +34,7 @@ def true_range_n(H, L, C):
         if len(ok) < 21:
             continue
         i0 = ok[0] + 20
-        N[i0, j] = np.nanmean(tr[ok[0]: i0 + 1, j])               # seed: 20-day simple average of TR
+        N[i0, j] = np.nanmean(tr[ok[0] + 1: i0 + 1, j])               # seed: 20-day simple average of TR
         for t in range(i0 + 1, len(tr)):
             N[t, j] = (19 * N[t - 1, j] + tr[t, j]) / 20          # N = (19 * PDN + TR) / 20
     return N
@@ -43,7 +44,7 @@ def channel(arr, n, fn):
     return getattr(pd.DataFrame(arr).shift(1).rolling(n), fn)().values   # prior n days, today excluded
 
 
-def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, years_of_row):
+def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, years_of_row, rf=None, risk=RISK):
     l_in, l_out = (20, 10) if system == 1 else (55, 20)
     hi_in, lo_in = channel(H, l_in, "max"), channel(L, l_in, "min")
     hi_out, lo_out = channel(H, l_out, "max"), channel(L, l_out, "min")
@@ -68,6 +69,8 @@ def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, yea
 
     for t in range(max(start_idx, 1), T):
         E_prev = mark(t - 1)
+        if rf is not None:
+            cash *= 1 + rf[t]                                     # cash earns, and borrowed cash pays, the risk-free rate
         if years_of_row[t] != years_of_row[t - 1]:
             E0 = E_prev
         notional = max(E_prev * (1 - 0.2 * np.floor(max(0.0, (E0 - E_prev) / E0) / 0.10)), 0.0)  # -20% per 10% loss
@@ -107,7 +110,7 @@ def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, yea
                     trig = last_px + d * 0.5 * last_n
                     if (d > 0 and h >= trig) or (d < 0 and l <= trig):
                         price = max(o, trig) if d > 0 else min(o, trig)
-                        shares = np.floor(RISK * notional / last_n)
+                        shares = np.floor(risk * notional / last_n)
                         grp = GROUPS.get(names[j], names[j])
                         in_grp = sum(len(q["units"]) for k, q in enumerate(pos) if q and q["dir"] == d and GROUPS.get(names[k], names[k]) == grp)
                         in_dir = sum(len(q["units"]) for q in pos if q and q["dir"] == d)
@@ -135,7 +138,7 @@ def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, yea
                 else:
                     d = 0
             if d:
-                shares = np.floor(RISK * notional / n1)
+                shares = np.floor(risk * notional / n1)
                 grp = GROUPS.get(names[j], names[j])
                 in_grp = sum(len(q["units"]) for k, q in enumerate(pos) if q and q["dir"] == d and GROUPS.get(names[k], names[k]) == grp)
                 in_dir = sum(len(q["units"]) for q in pos if q and q["dir"] == d)
@@ -143,6 +146,10 @@ def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, yea
                     fill(j, price, shares, d, n1)
                     gross_now += shares * price
                     pos[j] = dict(dir=d, units=[(price, shares, n1)], stop=price - d * 2 * n1)
+                    # daily bars do not say what came first: if the close is through the stop, it was hit after the entry
+                    if (d > 0 and C[t, j] <= pos[j]["stop"]) or (d < 0 and C[t, j] >= pos[j]["stop"]):
+                        fill(j, pos[j]["stop"], shares, -d, n1)
+                        pos[j] = None
         equity[t] = mark(t)
     eq = pd.Series(equity)
     years = max((T - start_idx) / 252, 1e-9)
@@ -151,7 +158,8 @@ def run_system(system, O, H, L, C, N, names, cost_bps, max_gross, start_idx, yea
 
 def main():
     p = cli.parser(__doc__, "2009-01-01", MARKETS)
-    p.add_argument("--max-gross", type=float, default=2.0, help="cap on gross exposure as a multiple of equity (our guard for ETFs)")
+    p.add_argument("--max-gross", type=float, default=1.0, help="cap on gross exposure as a multiple of equity (default %(default)s: no leverage, the house rule)")
+    p.add_argument("--risk", type=float, default=RISK, help="account share lost per unit for a move of 1 N (rules: 0.01, so 2%% at the 2N stop; 0.0025 gives 0.5%% at the stop)")
     args = p.parse_args()
     names = cli.tickers(args)
     start = pd.Timestamp(args.start)
@@ -161,18 +169,20 @@ def main():
     idx = d["close"].index
     N = true_range_n(H, L, C)
     s_idx = int(idx.searchsorted(start))
+    rf = data.risk_free_daily(idx)
     res, snaps = {}, {}
     for system in (1, 2):
-        eq, to, pos = run_system(system, O, H, L, C, N, names, args.cost_bps, args.max_gross, s_idx, idx.year.values)
+        eq, to, pos = run_system(system, O, H, L, C, N, names, args.cost_bps, args.max_gross, s_idx, idx.year.values, rf.values, args.risk)
         eq.index = idx
         r = eq.pct_change().dropna()
         res[f"Turtle System {system}"] = (r, to)
         snaps[system] = pos
     comb = (res["Turtle System 1"][0] + res["Turtle System 2"][0].reindex(res["Turtle System 1"][0].index)) / 2
     res["Systems 1 + 2, half each"] = (comb, (res["Turtle System 1"][1] + res["Turtle System 2"][1]) / 2)
-    print(f"{len(names)} ETF markets, 1% risk per N, cost {args.cost_bps:g} bps, gross cap {args.max_gross:g}x equity\n")
-    bt.show(res, ["ETFs replace futures: 1 share = 1 dollar per point; no financing cost or interest is charged",
-                  "limits used: 4 units per market, 6 per correlated group, 12 per direction; 20% size cut per 10% loss from the equity at the start of the year"])
+    print(f"{len(names)} ETF markets, {args.risk:.2%} risk per N, cost {args.cost_bps:g} bps, gross cap {args.max_gross:g}x equity\n")
+    bt.show(res, ["ETFs replace futures: 1 share = 1 dollar per point; cash earns and borrowing pays the risk-free rate",
+                  "limits used: 4 units per market, 6 per correlated group, 12 per direction; 20% size cut per 10% loss from the equity at the start of the year"], rf=rf, funded=tuple(res))
+    bt.verdict(SLUG, comb, PUBLISHED, rf=rf)
     rows = []
     for system, pos in snaps.items():
         for j, pp in enumerate(pos):

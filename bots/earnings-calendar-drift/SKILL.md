@@ -1,6 +1,6 @@
 ---
 name: earnings-calendar-drift
-description: Lists upcoming earnings dates for a watchlist with EPS estimates, the direction of the last surprise and the stock's drift after the last report, using yfinance.
+description: Lists upcoming earnings dates for a watchlist with EPS estimates, the direction of the last surprise and the stock's drift after the last report, using yfinance. Use when the user asks "who reports this week", "when are NVDA earnings", or about post-earnings drift on a watchlist.
 ---
 
 # Earnings calendar and drift
@@ -12,7 +12,8 @@ Earnings dates, EPS estimates, reported EPS and surprise percent from Yahoo Fina
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/earnings-calendar-drift/bot.py
 python bots/earnings-calendar-drift/bot.py --tickers "NVDA,AAPL,JPM"
 ```

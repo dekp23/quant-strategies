@@ -1,6 +1,6 @@
 ---
 name: options-positioning
-description: Reads SPY and QQQ option chains from Yahoo Finance and reports put/call open interest and volume ratios, the strikes with the most open interest and an approximate 25-delta skew.
+description: Reads SPY and QQQ option chains from Yahoo Finance and reports put/call open interest and volume ratios, the strikes with the most open interest and an approximate 25-delta skew. Use when the user asks for the "put/call ratio", "options skew", or the strikes with the most open interest on SPY, QQQ or another ticker.
 ---
 
 # Options positioning
@@ -12,7 +12,8 @@ Option chains for SPY and QQQ from Yahoo Finance through [yfinance](https://gith
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/options-positioning/bot.py
 python bots/options-positioning/bot.py --tickers "SPY,QQQ,IWM" --max-days 60
 ```

@@ -32,13 +32,23 @@ yfinance adjusted prices for the stocks and SPY; Ken French daily RF as the risk
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/aqr-betting-against-beta/strategy.py
 ```
 
 ## Read the output
 
 Table of the long-short factor against SPY excess return, the average beta of each leg, then today's heaviest longs (low beta) and shorts (high beta).
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/aqr-betting-against-beta_verdict.json`. The test uses only the years after the source was published (2014), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The stock list is today's large caps: the past is survivor-biased, which flatters any backtest.
+- The long side is levered up to beta 1 and no stock borrow fee is charged.
 
 ## Source
 

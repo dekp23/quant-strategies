@@ -20,7 +20,7 @@ AQR Capital Management and academic co-authors. Ralph Koijen, Tobias Moskowitz, 
 2. Each month end, weight = z x (rank of carry - (N+1)/2), with z scaling the portfolio to $1 long and $1 short.
 3. Rebalance monthly. Return = spot move + interest differential earned.
 
-Only currency carry is run: commodity and bond carry need futures term structure, which free data does not have. The paper version used is marked preliminary.
+Only currency carry is run: commodity and bond carry need futures term structure, which free data does not have. The rules were read from a preliminary version; the paper was published in 2018.
 
 ## Data
 
@@ -29,7 +29,8 @@ yfinance spot rates for nine currencies against USD; FRED 3-month interbank rate
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/aqr-carry-currency/strategy.py
 ```
 
@@ -37,6 +38,15 @@ python strategies/aqr-carry-currency/strategy.py
 
 Backtest table against an equal-weight long-foreign-currency basket, the last FRED observation date per currency, and today's weight and carry per currency.
 
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/aqr-carry-currency_verdict.json`. The test uses only the years after the source was published (2018), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- Interbank rates are used one month late, because FRED publishes them after the month ends.
+- Retail FX financing is worse than the interbank difference used here. Carry loses suddenly in crises.
+
 ## Source
 
-Koijen, Moskowitz, Pedersen, Vrugt, "Carry". https://w4.stern.nyu.edu/facdir/lpederse/papers/Carry.pdf
+Koijen, Moskowitz, Pedersen, Vrugt, "Carry", Journal of Financial Economics 127(2), 2018. https://w4.stern.nyu.edu/facdir/lpederse/papers/Carry.pdf

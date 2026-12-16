@@ -29,13 +29,23 @@ yfinance adjusted prices; Ken French F-F_Momentum_Factor for a correlation check
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/aqr-momentum-rank/strategy.py
 ```
 
 ## Read the output
 
 Backtest table, a line with the correlation to the Ken French UMD factor, then the top and bottom eight names today.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/aqr-momentum-rank_verdict.json`. The test uses only the years after the source was published (2013), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- Survivor-biased stock list. Momentum on today's winners looks better than it was.
+- No borrow fee is charged on the shorts.
 
 ## Source
 

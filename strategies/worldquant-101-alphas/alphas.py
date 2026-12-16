@@ -299,7 +299,7 @@ def plan(n, have_vwap, have_sector):
     if SECTOR_LEVEL in names and not have_sector:
         return code, names, "needs a sector map for the universe"
     if "vwap" in names and not have_vwap:
-        return code, names, "needs vwap, which free daily data does not have (use --vwap-proxy)"
+        return code, names, "needs vwap, which free daily data does not have (run without --exact-only to use the (H+L+C)/3 proxy)"
     return code, names, None
 
 
@@ -309,7 +309,7 @@ def evaluate(n, data, sector=None, vwap=None, adv_dollars=False):
     if why:
         raise Skip(why)
     V = {k: data[k] for k in ("open", "high", "low", "close", "volume")}
-    V["returns"] = data["close"].pct_change()
+    V["returns"] = data["close"].pct_change(fill_method=None)
     if vwap is not None:
         V["vwap"] = vwap
     V[SECTOR_LEVEL] = sector

@@ -28,13 +28,23 @@ yfinance adjusted prices of SPY, DBC, LQD, EMB, IEF, TLT, TIP; Ken French daily 
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/bridgewater-all-weather/strategy.py
 ```
 
 ## Read the output
 
 Table against a 60/40 SPY/IEF portfolio, then today's target weights and the capital share of each environment sleeve.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/bridgewater-all-weather_verdict.json`. The test uses only the years after the source was published (2012), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the alpha of the strategy against 60/40 SPY/IEF and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The weights, windows and ETFs are choices made in this repo, after seeing the data. Only the four-environment structure is Bridgewater's.
+- Unlevered it is mostly bonds, so it is exposed to rising rates.
 
 ## Source
 

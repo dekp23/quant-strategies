@@ -22,7 +22,7 @@ Marco Avellaneda and Jeong-Hyun Lee, NYU Courant.
 4. Trade only if kappa > 252/30 = 8.4 (0 < b < 0.9672).
 5. Buy to open if s < -1.25. Sell to open if s > +1.25. Close shorts if s < +0.75. Close longs if s > -0.50.
 6. Opening a long = buy $1 of the stock and sell beta dollars of the sector ETF; the reverse for a short.
-7. Our choices: each stock gets 1/N of capital, no borrow or financing costs, ETF-only version (no PCA eigenportfolios).
+7. Our choices: each stock gets 1/N of capital, no borrow fee, returns in excess of cash, ETF-only version (no PCA eigenportfolios).
 
 ## Data
 
@@ -31,13 +31,23 @@ yfinance adjusted prices of the stocks and the SPDR sector ETFs XLK, XLY, XLP, X
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/avellaneda-lee-stat-arb/strategy.py
 ```
 
 ## Read the output
 
 Backtest table, then every open position today with its s-score, beta to the ETF and side.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/avellaneda-lee-stat-arb_verdict.json`. The test uses only the years after the source was published (2010), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- Turnover is very high: check the result with a higher `--cost-bps` before believing it.
+- Survivor-biased stock list, no borrow fee.
 
 ## Source
 

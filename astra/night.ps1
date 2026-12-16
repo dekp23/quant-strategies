@@ -21,6 +21,7 @@ if (@('low', 'medium', 'high', 'xhigh', 'max', 'persistent') -notcontains $Effor
 $Date = Get-Date -Format 'yyyy-MM-dd'
 $Out = "out/astra/$Date"
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$env:QS_RUN_DATE = $Date   # one date for the whole night, also after midnight
 
 $CodexArgs = @('exec', '-m', 'gpt-6.3-astra', '-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=true', '--skip-git-repo-check', '-C', $Root, '-o', "$Out/last_message.md")
 if ($Effort -eq 'persistent') {

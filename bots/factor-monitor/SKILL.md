@@ -1,6 +1,6 @@
 ---
 name: factor-monitor
-description: Shows 1-month, 3-month, year-to-date and 1-year returns of the Fama-French factors, momentum, and AQR's Quality Minus Junk and Betting Against Beta from public data libraries.
+description: Shows 1-month, 3-month, year-to-date and 1-year returns of the Fama-French factors, momentum, and AQR's Quality Minus Junk and Betting Against Beta from public data libraries. Use when the user asks "how did value do this year", "factor returns", or whether momentum, size, quality or low beta is working.
 ---
 
 # Factor monitor
@@ -15,7 +15,8 @@ Free, no key.
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/factor-monitor/bot.py
 python bots/factor-monitor/bot.py --no-aqr
 ```

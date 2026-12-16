@@ -1,6 +1,6 @@
 ---
 name: vix-term-structure
-description: Reads Cboe's VIX9D, VIX, VIX3M, VIX6M and VVIX history and reports contango or backwardation, term ratios and 3-year percentiles.
+description: Reads Cboe's VIX9D, VIX, VIX3M, VIX6M and VVIX history and reports contango or backwardation, term ratios and 3-year percentiles. Use when the user asks for "the VIX curve", "contango or backwardation", "VIX percentile", or how nervous the options market is.
 ---
 
 # VIX term structure
@@ -12,7 +12,8 @@ Cboe index history files, `https://cdn.cboe.com/api/global/us_indices/daily_pric
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/vix-term-structure/bot.py
 python bots/vix-term-structure/bot.py --years 5 --days 10
 ```

@@ -29,13 +29,23 @@ Ken French library zips (6_Portfolios_2x3, F-F_Research_Data_Factors); yfinance 
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/fama-french-factors/strategy.py --universe AAPL,JPM,XOM,IWD
 ```
 
 ## Read the output
 
 A table of the library factors and the ETF versions, the correlation of rebuilt and published factors, then loadings per ticker: market beta, size_SMB (positive means small-cap tilt), value_HML (positive means value tilt), R2.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/fama-french-factors-size_verdict.json` and `fama-french-factors-value_verdict.json`. The test uses only the years after the source was published (1993), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The test is run on the ETF pairs, not on the library factors, which nobody can trade without costs.
+- The loadings table describes past exposure. It is not a signal.
 
 ## Source
 

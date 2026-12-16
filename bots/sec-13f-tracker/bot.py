@@ -4,6 +4,7 @@
 Free, no API key. Set SEC_USER_AGENT="Your Name you@example.com" (SEC asks for a contact).
 """
 import argparse
+import math
 import sys
 import time
 from pathlib import Path
@@ -12,7 +13,7 @@ import pandas as pd
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import get_json, http_get, head, money, table, write_out  # noqa: E402
+from _common import get_json, http_get, head, money, require_sec_contact, table, write_out  # noqa: E402
 
 # CIKs verified on SEC EDGAR (the bot re-checks the registered name on every run).
 FUNDS = {
@@ -43,8 +44,9 @@ def latest_filings(cik, expect, n=2):
     rec = j["filings"]["recent"]
     out, seen = [], set()
     for i, form in enumerate(rec["form"]):
-        if form != "13F-HR":
-            continue
+        if form != "13F-HR" or rec["reportDate"][i] in seen:
+            continue  # a second report for the same quarter is not "the quarter before"
+        seen.add(rec["reportDate"][i])
         out.append(dict(acc=rec["accessionNumber"][i], filed=rec["filingDate"][i], period=rec["reportDate"][i], name=j["name"]))
         if len(out) == n:
             break
@@ -80,11 +82,32 @@ def holdings(cik, filing):
     return df.groupby("cusip", as_index=False).agg(name=("name", "first"), value=("value", "sum"), shares=("shares", "sum"))
 
 
+SPLITS = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50]
+SPLIT_TOL = math.log(1.3)
+
+
+def split_factor(shares, shares_p, value, value_p):
+    """n (or 1/n) if the share count moved like an n-for-1 (or 1-for-n) split and the price moved the other way, else 1."""
+    if min(shares, shares_p, value, value_p) <= 0:
+        return 1.0
+    q, px = math.log(shares / shares_p), math.log((value / shares) / (value_p / shares_p))
+    best, best_err = 1.0, None
+    for n in SPLITS:
+        for f in (float(n), 1.0 / n):
+            a, b = q - math.log(f), px + math.log(f)     # what is left for trading, and for the quarter's price move
+            if abs(a) < SPLIT_TOL and abs(b) < SPLIT_TOL and (best_err is None or a * a + b * b < best_err):
+                best, best_err = f, a * a + b * b
+    return best
+
+
 def compare(cur, prev):
     m = cur.merge(prev, on="cusip", how="outer", suffixes=("", "_p"))
     m["name"] = m["name"].fillna(m["name_p"])
     for c in ("value", "shares", "value_p", "shares_p"):
         m[c] = m[c].fillna(0.0)
+    # filings are not split adjusted: without this a 10-for-1 split reads as a 900% purchase
+    m["split"] = [split_factor(*x) for x in zip(m["shares"], m["shares_p"], m["value"], m["value_p"])]
+    m["shares_p"] = m["shares_p"] * m["split"]
     px = m["value"] / m["shares"].where(m["shares"] > 0)
     px = px.fillna(m["value_p"] / m["shares_p"].where(m["shares_p"] > 0))
     m["trade"] = (m["shares"] - m["shares_p"]) * px.fillna(0)  # estimated dollars bought (+) or sold (-)
@@ -129,6 +152,7 @@ def main():
     ap.add_argument("--detail", default="", help="print full per-fund tables only for these funds (default: first 2 funds)")
     ap.add_argument("--verify-only", action="store_true", help="only check CIKs against EDGAR")
     a = ap.parse_args()
+    require_sec_contact()
     labels = list(FUNDS) if a.funds == "all" else [x.strip() for x in a.funds.split(",")]
     bad = [x for x in labels if x not in FUNDS]
     if bad:
@@ -168,9 +192,18 @@ def main():
 
     if not results:
         sys.exit("no fund could be processed")
+    latest = max(v[0]["period"] for v in results.values())
+    late = [k for k, v in results.items() if v[0]["period"] != latest]
     allm = pd.concat(flat)
+    every = allm
+    allm = allm[allm.period == latest]
     head("Consensus: funds that moved the same way (latest quarter vs prior)")
-    print("Funds compared: " + ", ".join(f"{k} ({v[0]['period']})" for k, v in results.items()))
+    print(f"Quarter {latest}. Funds compared: " + ", ".join(k for k in results if k not in late))
+    if late:
+        print("Left out, no filing for that quarter yet: " + ", ".join(f"{k} ({results[k][0]['period']})" for k in late))
+    sp = allm[allm.split != 1].drop_duplicates("cusip")
+    if len(sp):
+        print("Adjusted for a likely stock split: " + ", ".join(f"{n} (x{f:g})" for n, f in zip(sp["name"], sp["split"])))
     for title, mask, order in (
         ("Most funds ADDED (new position or more shares, over $1M est.)", allm.trade > 1e6, False),
         ("Most funds CUT or EXITED (over $1M est.)", allm.trade < -1e6, True),
@@ -182,8 +215,8 @@ def main():
         g = g.reset_index(drop=True).rename(columns={"traded": "est_traded", "who": "first_funds"})
         print(f"\n{title}")
         print(table(g))
-    out = allm[allm.kind.isin(["NEW", "EXIT"]) | (allm.trade.abs() > 0)].sort_values(["fund", "trade"], ascending=[True, False])
-    write_out("sec-13f-tracker", df=out[["fund", "period", "cusip", "name", "kind", "shares", "shares_p", "value", "value_p", "trade", "chg_pct"]])
+    out = every[every.kind.isin(["NEW", "EXIT"]) | (every.trade.abs() > 0)].sort_values(["fund", "trade"], ascending=[True, False])
+    write_out("sec-13f-tracker", df=out[["fund", "period", "cusip", "name", "kind", "shares", "shares_p", "value", "value_p", "trade", "chg_pct", "split"]])
 
 
 if __name__ == "__main__":

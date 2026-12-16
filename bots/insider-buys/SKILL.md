@@ -1,6 +1,6 @@
 ---
 name: insider-buys
-description: Scans SEC Form 4 filings for open-market insider purchases (code P) over the latest filing days and ranks the biggest dollar buys and the companies where several insiders bought.
+description: Scans SEC Form 4 filings for open-market insider purchases (code P) over the latest filing days and ranks the biggest dollar buys and the companies where several insiders bought. Use when the user asks for "insider buying", "Form 4 purchases", or which companies have a cluster of insiders buying.
 ---
 
 # Insider buys
@@ -12,7 +12,8 @@ SEC Form 4 filings from [EDGAR](https://www.sec.gov/edgar): the daily index (`ht
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 export SEC_USER_AGENT="Your Name you@example.com"
 python bots/insider-buys/bot.py
 python bots/insider-buys/bot.py --days 5 --max-filings 3000 --min-dollars 100000

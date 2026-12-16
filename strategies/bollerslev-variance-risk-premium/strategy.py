@@ -18,6 +18,7 @@ from scipy import stats
 from _lib import bt, cli, data
 
 SLUG = "bollerslev-variance-risk-premium"
+PUBLISHED = 2009
 
 
 def build(start_fetch):
@@ -72,12 +73,14 @@ def main():
     W = pd.DataFrame(rows).T
     rets = spy.pct_change().to_frame("SPY")
     ex = rets.sub(rf, axis=0)
-    ret, to = bt.run_weights(ex, W, args.cost_bps)
+    ret, to = bt.run_weights(ex, W, args.cost_bps, args.lag_days)
     ret = ret + rf.loc[ret.index]
     bh = spy.pct_change().loc[ret.index]
     print(f"\nrule: hold SPY {h} days when the fitted regression predicts a positive excess return, else cash; cost {args.cost_bps:g} bps\n")
     bt.show({"VRP regression rule (ours)": (ret, to), "SPY buy and hold": (bh, None)},
-            ["the rule is our construction on top of the paper's regression; the regression is refit on past data only"])
+            ["the rule is our construction on top of the paper's regression; the regression is refit on past data only"],
+            rf=rf, funded=("VRP regression rule (ours)", "SPY buy and hold"))
+    bt.verdict(SLUG, ret, PUBLISHED, rf=rf, bench=bh)
     i = len(idx) - 1
     train = pd.concat([vrp, fe], axis=1).iloc[: i - h].dropna().iloc[::h]
     res = stats.linregress(train.iloc[:, 0], train.iloc[:, 1])
@@ -87,7 +90,7 @@ def main():
                                   "position": "long SPY" if pred > 0 else "cash"}})
     print("\ntoday")
     print(pos.to_string(header=False))
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pd.DataFrame({"weight": [1.0 if pred > 0 else 0.0], "vrp": [vrp.iloc[i]], "predicted": [pred]}, index=["SPY"]), rets)
 
 
 if __name__ == "__main__":

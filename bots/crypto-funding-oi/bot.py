@@ -34,6 +34,15 @@ def connect(names):
     raise RuntimeError(f"no exchange reachable: {last}")
 
 
+def interval_hours(f, default=8.0):
+    """Funding period in hours from ccxt's `interval` ('8h', '4h', '1h'). Returns (hours, known)."""
+    s = str((f or {}).get("interval") or "").strip().lower()
+    try:
+        return (float(s[:-1]), True) if s.endswith("h") and float(s[:-1]) > 0 else (default, False)
+    except ValueError:
+        return default, False
+
+
 def fetch_oi(ex, sym, px):
     try:
         o = ex.fetch_open_interest(sym)
@@ -60,6 +69,10 @@ def main():
         fr = ex.fetch_funding_rates()
     except Exception:
         fr = {}
+    try:  # Binance reports the funding period on a separate endpoint
+        iv = ex.fetch_funding_intervals() if ex.has.get("fetchFundingIntervals") else {}
+    except Exception:
+        iv = {}
     perps = []
     for s, t in tk.items():
         m = ex.markets.get(s)
@@ -81,10 +94,12 @@ def main():
         except Exception:
             f = {}
         rate = f.get("fundingRate")
+        hours, known = interval_hours(f if f.get("interval") else iv.get(s))
         px = t.get("last")
         oi = fetch_oi(ex, s, px)
         rows.append(dict(symbol=s.split("/")[0], price=px, chg_24h_pct=t.get("percentage"), volume_24h=t["quoteVolume"], funding_pct=None if rate is None else rate * 100,
-                         annualized_pct=None if rate is None else rate * 100 * 3 * 365, open_interest=oi,
+                         period_h=hours, period_known=known,
+                         annualized_pct=None if rate is None else rate * 100 * 24 / hours * 365, open_interest=oi,
                          oi_to_volume=oi / t["quoteVolume"] if oi == oi and t["quoteVolume"] else float("nan")))
     r = pd.DataFrame(rows)
     head(f"Perpetual funding and open interest on {name}")
@@ -96,8 +111,10 @@ def main():
     v["annualized_pct"] = v.annualized_pct.map(lambda x: "-" if x is None or x != x else f"{x:+.1f}%")
     v["open_interest"] = v.open_interest.map(lambda x: "-" if x != x else money(x))
     v["oi_to_volume"] = v.oi_to_volume.map(lambda x: "-" if x != x else f"{x:.2f}")
+    v["period_h"] = [f"{h:g}" + ("" if k else "?") for h, k in zip(r.period_h, r.period_known)]
+    v = v.drop(columns="period_known")
     print(table(v))
-    print("\nfunding_pct = rate for one funding period (usually 8 hours). annualized_pct = funding_pct x 3 x 365, assuming 8-hour periods.")
+    print("\nfunding_pct = rate for one funding period of period_h hours. annualized_pct = funding_pct x (24 / period_h) x 365. '?' = period not reported, 8 hours assumed.")
     # extremes over every USDT perp with real volume, not just the table
     allr = []
     for s, qv in perps:

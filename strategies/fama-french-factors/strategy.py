@@ -16,6 +16,7 @@ import pandas as pd
 from _lib import bt, cli, data
 
 SLUG = "fama-french-factors"
+PUBLISHED = 1993
 DEFAULT = ["AAPL", "MSFT", "NVDA", "JPM", "XOM", "JNJ", "PG", "KO", "TSLA", "BRK-B", "IWD", "IWF"]
 
 
@@ -39,13 +40,13 @@ def main():
     notes = [f"rebuilt vs published, correlation over {len(both)} months: SMB {both.SMB.corr(both.SMB_pub):.4f}, HML {both.HML.corr(both.HML_pub):.4f}"]
     # ETF versions with costs
     etf = data.prices(["IWM", "IVV", "IWD", "IWF"], (start - pd.DateOffset(months=2)).strftime("%Y-%m-%d"))
-    rets = etf.pct_change()
+    rets = etf.pct_change(fill_method=None)
     dates = bt.rebalance_dates(etf.index, start)
     res = {}
     for name, (lo, sh) in {"SMB, IWM - IVV": ("IWM", "IVV"), "HML, IWD - IWF": ("IWD", "IWF")}.items():
         W = pd.DataFrame(0.0, index=dates, columns=etf.columns)
         W[lo], W[sh] = 0.5, -0.5                            # $0.5 long, $0.5 short
-        r, to = bt.run_weights(rets, W, args.cost_bps)
+        r, to = bt.run_weights(rets, W, args.cost_bps, args.lag_days)
         res[name + " (ETF)"] = (r, to)
     fr = {}
     for nm, s in (("SMB", smb), ("HML", hml)):
@@ -55,10 +56,13 @@ def main():
     out.update(res)
     print(f"cost {args.cost_bps:g} bps on the ETF versions; library factors are shown without costs\n")
     bt.show(out, notes + ["the library factors use 6 value-weight portfolios of all US stocks, not investable ETFs"])
+    for name, (r, _) in res.items():
+        tag = "size" if name.startswith("SMB") else "value"
+        bt.verdict(f"{SLUG}-{tag}", r, PUBLISHED, label=f"{SLUG} {name}")
     # factor loadings of the user's tickers
     tick = cli.tickers(args)
     px = data.prices(tick, (pd.Timestamp.today() - pd.DateOffset(months=66)).strftime("%Y-%m-%d"))
-    m = px.resample("ME").last().pct_change()
+    m = px.resample("ME").last().pct_change(fill_method=None)
     m.index = m.index.to_period("M")
     f = pub.copy()
     f.index = f.index.to_period("M")

@@ -4,11 +4,12 @@
     export OPENAI_API_KEY=...
     python astra/agent.py                      # gpt-6.3-astra, effort xhigh, 8 hours max
     python astra/agent.py --effort default     # omit the reasoning setting (persistent reasoning)
-    python astra/agent.py --dry-run            # no API, no key: a scripted fake model that proves the plumbing
+    python astra/agent.py --dry-run            # no API, no key: a script runs every bot and strategy on real data
+    python astra/agent.py --dry-run --quick    # the same with one bot and one strategy
 
 The model gets six tools: list_skills, read_skill, run, read_file, write_file, finish.
 It can only run bots/<name>/bot.py, strategies/<name>/strategy.py and strategies/worldquant-101-alphas/run.py,
-only read inside out/, and only write inside out/astra/. Paper only: there is no tool that places an order.
+only read inside out/, strategies/out/ and bots/out/, and only write inside out/astra/. Paper only: there is no tool that places an order.
 """
 import argparse
 import datetime as dt
@@ -21,6 +22,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+SECRET_ENV = re.compile(r"(API_KEY|ACCESS_KEY|PRIVATE_KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL)", re.I)
 ARG_RE = re.compile(r"^[A-Za-z0-9_.,:=/+-]+$")
 RUN_TIMEOUT = 900
 RUN_RETURN_CHARS = 12000
@@ -95,7 +97,9 @@ class Desk:
             dest = self.out / f"{name}_{n}.txt"
             n += 1
         cmd = [sys.executable, str(v["script"]), *args]
-        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+        # the scripts read public data only: they never get the model's key or any other secret
+        env = {k: val for k, val in os.environ.items() if not SECRET_ENV.search(k)}
+        env.update(PYTHONIOENCODING="utf-8", PYTHONUTF8="1", QS_RUN_DATE=self.date)
         t0 = time.time()
         try:
             p = subprocess.run(cmd, cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -111,7 +115,7 @@ class Desk:
         return f"exit code: {code}\nfull output saved to: {self._rel(dest)}\n{cut}{tail}"
 
     def read_file(self, path, offset=0):
-        p = self._inside(path, ROOT / "out")
+        p = self._inside(path, ROOT / "out", ROOT / "strategies" / "out", ROOT / "bots" / "out")
         if isinstance(p, str):
             return p
         if not p.is_file():
@@ -135,9 +139,34 @@ class Desk:
     def finish(self, memo):
         self.out.mkdir(parents=True, exist_ok=True)
         self.memo_path = self.out / "memo.md"
-        self.memo_path.write_text(memo, encoding="utf-8")
+        self.memo_path.write_text(memo.rstrip() + "\n\n" + self.verdict_table(), encoding="utf-8")
         self.finished = True
         return f"memo written to {self._rel(self.memo_path)}. The run is over."
+
+    def verdicts(self):
+        """The pass tests of this run, read from the files the strategies wrote."""
+        home = Path(os.environ["QS_HOME"]) / "strategies" if os.environ.get("QS_HOME") else ROOT / "strategies"
+        out = []
+        for p in sorted((home / "out").glob("*_verdict.json")):
+            try:
+                v = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if v.get("run_date") == self.date:
+                out.append(v)
+        return out
+
+    def verdict_table(self):
+        """Written by code, not by the model, so the memo always carries the real results."""
+        rows = ["## Verdicts (written by astra/agent.py from the verdict files, not by the model)", ""]
+        vs = self.verdicts()
+        if not vs:
+            return "\n".join(rows + ["No strategy wrote a verdict in this run.", ""])
+        f = lambda x: "-" if x is None else f"{x:.2f}"
+        rows += ["| strategy | verdict | years tested | Sharpe | t |", "|---|---|---|---|---|"]
+        for v in vs:
+            rows.append(f"| {v.get('label')} | {v.get('verdict')} | {v.get('start') or '-'} to {v.get('end') or '-'} | {f(v.get('sharpe'))} | {f(v.get('t'))} |")
+        return "\n".join(rows + [""])
 
     def call(self, name, args):
         try:
@@ -162,17 +191,14 @@ class Desk:
     def _rel(self, p):
         return str(Path(p).resolve().relative_to(ROOT)).replace("\\", "/")
 
-    def _inside(self, path, base):
+    def _inside(self, path, *bases):
         if not path or "\x00" in path:
             return "error: empty path"
         q = Path(path)
         q = (q if q.is_absolute() else ROOT / q).resolve()
-        base = base.resolve()
-        try:
-            q.relative_to(base)
-        except ValueError:
-            return f"error: path must be inside {self._rel(base)}/"
-        return q
+        if any(q.is_relative_to(b.resolve()) for b in bases):
+            return q
+        return "error: path must be inside " + " or ".join(str(b.relative_to(ROOT)).replace("\\", "/") + "/" for b in bases)
 
 
 TOOLS = [
@@ -190,7 +216,7 @@ TOOLS = [
                                                      "args": {"type": "array", "items": {"type": "string"}}},
                     "required": ["name"]}},
     {"type": "function", "name": "read_file", "strict": False,
-     "description": "Read a text file inside out/ (20000 characters per call; use offset for more).",
+     "description": "Read a text file inside out/, strategies/out/ or bots/out/ (20000 characters per call; use offset for more).",
      "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "offset": {"type": "integer"}},
                     "required": ["path"]}},
     {"type": "function", "name": "write_file", "strict": False,
@@ -208,23 +234,25 @@ TOOLS = [
 class FakeModel:
     """Scripted stand-in for the API: proves tools, files and the loop without a key or a network call to OpenAI."""
 
-    def __init__(self, desk):
+    def __init__(self, desk, quick=False):
         self.desk = desk
+        self.quick = quick
         self.gen = self._script()
         self.results = {}
 
     def _script(self):
         d = self.desk
-        r = yield ("list_skills", {})
-        r = yield ("read_skill", {"name": "head-of-desk"})
-        macro = yield ("run", {"name": "macro-regime"})
-        tsmom = yield ("run", {"name": "aqr-tsmom"})
-        yield ("write_file", {"path": f"out/astra/{d.date}/progress.md",
-                              "text": "- [x] macro-regime\n- [x] aqr-tsmom\n(dry run: scripted, not a real night)\n"})
-        memo = ["# Astra dry-run memo " + d.date, "",
-                "Scripted run, no model. The tool outputs below are real.", "",
-                "## macro-regime (out/astra/%s/macro-regime.txt)" % d.date, "", "```", macro[-1500:].strip(), "```", "",
-                "## aqr-tsmom (out/astra/%s/aqr-tsmom.txt)" % d.date, "", "```", tsmom[-1500:].strip(), "```", ""]
+        yield ("list_skills", {})
+        yield ("read_skill", {"name": "head-of-desk"})
+        names = ["macro-regime", "aqr-tsmom"] if self.quick else sorted((n for n, v in d.items.items() if v["script"]), key=lambda n: (d.items[n]["kind"] != "bot", n == "paper-book", n))
+        memo = ["# Astra dry-run memo " + d.date, "", "Scripted run, no model. The tool outputs below are real.", ""]
+        done = []
+        for n in names:
+            out = yield ("run", {"name": n})
+            ok = out.startswith("exit code: 0")
+            done.append(f"- [{'x' if ok else '!'}] {n}" + ("" if ok else " failed"))
+            yield ("write_file", {"path": f"out/astra/{d.date}/progress.md", "text": "\n".join(done) + "\n(dry run: scripted, not a real night)\n"})
+            memo += [f"## {n} (out/astra/{d.date}/{n}.txt){'' if ok else ' FAILED'}", "", "```", out[-1500:].strip(), "```", ""]
         yield ("finish", {"memo": "\n".join(memo)})
 
     def step(self, outputs, user_text=None):
@@ -314,7 +342,8 @@ def main():
                     help="reasoning effort; 'default' omits the setting (use it with persistent reasoning). Default xhigh.")
     ap.add_argument("--hours", type=float, default=8.0, help="wall-clock cap (default 8)")
     ap.add_argument("--max-steps", type=int, default=300, help="cap on model turns (default 300)")
-    ap.add_argument("--dry-run", action="store_true", help="scripted fake model, no API and no key")
+    ap.add_argument("--dry-run", action="store_true", help="scripted fake model, no API and no key: runs every bot and strategy")
+    ap.add_argument("--quick", action="store_true", help="with --dry-run: only macro-regime and aqr-tsmom")
     a = ap.parse_args()
 
     for s in (sys.stdout, sys.stderr):
@@ -332,7 +361,7 @@ def main():
     instructions = f"Today's date: {desk.date}\n\n{agents}\n\n---\n\n{night}"
 
     if a.dry_run:
-        model = FakeModel(desk)
+        model = FakeModel(desk, a.quick)
         log(f"dry run, {len(desk.items)} skills on disk, output in {desk._rel(desk.out)}/")
     else:
         if not os.environ.get("OPENAI_API_KEY"):

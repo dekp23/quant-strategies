@@ -15,11 +15,13 @@ from _lib import bt, cli, data
 from _lib.universes import TREND_ETFS
 
 SLUG = "aqr-tsmom"
+PUBLISHED = 2012
 
 
-def weights(px, rets, dates, lookback, target, max_lev):
+def weights(xpx, rets, dates, lookback, target, max_lev):
+    """xpx: growth index of returns in excess of cash (the paper's signal is the past excess return)."""
     vol = bt.ewm_vol(rets).reindex(dates, method="pad")          # EWMA vol, centre of mass 60 days
-    sig = np.sign(bt.lookback_return(px, dates, lookback))
+    sig = np.sign(bt.lookback_return(xpx, dates, lookback))
     size = (target / vol).clip(upper=max_lev)
     w = sig * size
     n = w.notna().sum(axis=1).replace(0, np.nan)
@@ -35,23 +37,28 @@ def main():
     tick = cli.tickers(args)
     start = pd.Timestamp(args.start)
     px = data.prices(tick, (start - pd.DateOffset(months=30)).strftime("%Y-%m-%d"))
-    rets = px.pct_change()
+    rets = px.pct_change(fill_method=None)
+    rf = data.risk_free_daily(px.index)
+    ex = rets.sub(rf, axis=0)                                     # a futures return is an excess return: leverage pays cash
+    xpx = bt.excess_index(rets, rf)
     dates = bt.rebalance_dates(px.index, start)
-    W = weights(px, rets, dates, args.lookback, args.target_vol, args.max_lev)
-    ret, to = bt.run_weights(rets, W, args.cost_bps)
-    ew = bt.run_weights(rets, pd.DataFrame(1.0, index=dates, columns=px.columns).div(px.notna().sum(axis=1).reindex(dates, method="pad"), axis=0), args.cost_bps)
+    W = weights(xpx, rets, dates, args.lookback, args.target_vol, args.max_lev)
+    ret, to = bt.run_weights(ex, W, args.cost_bps, args.lag_days)
+    ew = bt.run_weights(ex, pd.DataFrame(1.0, index=dates, columns=px.columns).div(px.notna().sum(axis=1).reindex(dates, method="pad"), axis=0), args.cost_bps, args.lag_days)
     print(f"{len(px.columns)} instruments, {args.lookback}-month signal, vol target {args.target_vol:.0%}, cost {args.cost_bps:g} bps\n")
     bt.show({"AQR TSMOM (ETF proxies)": (ret, to), "equal-weight long-only": ew},
-            ["ETFs replace the paper's 58 futures; returns are total returns, not excess returns over cash"])
+            ["ETFs replace the paper's 58 futures; all returns are in excess of cash, so leverage is charged the risk-free rate",
+             f"average gross exposure in the backtest {W.abs().sum(axis=1).mean():.2f}x of capital"])
+    bt.verdict(SLUG, ret, PUBLISHED)
 
     today = px.index[-1:]
-    wt = weights(px, rets, today, args.lookback, args.target_vol, args.max_lev).iloc[0]
+    wt = weights(xpx, rets, today, args.lookback, args.target_vol, args.max_lev).iloc[0]
     vol = bt.ewm_vol(rets).iloc[-1]
-    pos = pd.DataFrame({"weight": wt, "signal": np.sign(bt.lookback_return(px, today, args.lookback).iloc[0]),
+    pos = pd.DataFrame({"weight": wt, "signal": np.sign(bt.lookback_return(xpx, today, args.lookback).iloc[0]),
                         "ex_ante_vol": vol, "last_close": px.iloc[-1]}).dropna(subset=["weight"])
     print(f"\npositions as of {today[0].date()} (weight = share of capital; negative = short)")
     print(pos.sort_values("weight").round(4).to_string())
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":

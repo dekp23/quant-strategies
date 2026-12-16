@@ -90,15 +90,16 @@ def main():
     print(f"{tk}: price {S0:.2f}, avg daily volume {adv:,.0f}, daily sigma {sig_d / S0:.2%} of price ({sig_d:.3f} $/sqrt(day))")
     print(f"sell X = {X:,.0f} shares ({X / adv:.0%} of one day's volume) over T = {T:g} days in N = {N} slices of {tau:g} day")
     print(f"assumed impact: eta = {eta:.3e}, gamma = {gamma:.3e}, epsilon = {eps:.4f} $/share  (eta_tilde = {eta_t:.3e})\n")
-    print(f"{'risk x lambda0':>15s}{'kappa*T':>9s}{'E[cost] $':>13s}{'bps':>8s}{'std $':>13s}{'half-life d':>13s}")
+    print(f"{'risk x lambda0':>15s}{'kappa*T':>9s}{'E[cost] $':>13s}{'bps':>8s}{'std $':>13s}{'1/kappa d':>13s}")
     notional = X * S0
     for mult in (0, 0.25, 1, 4, 16):
         x, kap = schedule(X, T, N, mult * lam0, sig_d, eta_t)
         E, V = cost_and_var(x, T, N, sig_d, gamma, eps, eta_t)
-        hl = f"{np.log(2) / kap:13.2f}" if kap > 0 else "          inf"
+        hl = f"{1 / kap:13.2f}" if kap > 0 else "          inf"
         print(f"{mult:15g}{kap * T:9.2f}{E:13,.0f}{E / notional * 1e4:8.1f}{np.sqrt(V):13,.0f}{hl}")
     x, kap = schedule(X, T, N, args.risk * lam0, sig_d, eta_t)
     xt, _ = schedule(X, T, N, 0.0, sig_d, eta_t)
+    print("1/kappa is what the paper calls the half-life: the time for the position to fall by a factor of e, not by half")
     print(f"\nchosen risk aversion = {args.risk:g} x lambda0 (lambda0 = {lam0:.3e})")
     rows = []
     for name, sch in (("optimal", x), ("TWAP", xt)):
@@ -111,6 +112,7 @@ def main():
     print("\ntrade list (first 8 slices)")
     print(sched.head(8).round({"day": 2, "shares_to_sell": 0, "shares_left": 0, "twap_shares": 0}).to_string(index=False))
     bt.save_positions(SLUG, sched.set_index("day"))
+    bt.no_verdict(SLUG, "an execution schedule, it has no return to test")
 
 
 if __name__ == "__main__":

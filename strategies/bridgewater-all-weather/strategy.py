@@ -16,6 +16,7 @@ import pandas as pd
 from _lib import bt, cli, data
 
 SLUG = "bridgewater-all-weather"
+PUBLISHED = 2012
 ENVIRONMENTS = {                      # asset lists as read from Bridgewater's four-environment diagram
     "growth_rising": ["SPY", "DBC", "LQD", "EMB"],
     "growth_falling": ["IEF", "TLT", "TIP"],
@@ -25,14 +26,24 @@ ENVIRONMENTS = {                      # asset lists as read from Bridgewater's f
 ASSETS = sorted({a for v in ENVIRONMENTS.values() for a in v})
 
 
-def equal_risk_weights(cov, iters=500):
+def equal_risk_weights(cov, iters=1000, tol=1e-12):
+    """Long-only weights with equal risk contributions, by cyclical coordinate descent.
+
+    Solves min 1/2 w'Cw - sum(log w) / n one coordinate at a time. Each step is the positive root of a quadratic, so
+    it also works when sleeves are negatively correlated (a fixed-point iteration on risk contributions does not).
+    """
+    cov = np.asarray(cov, float)
+    cov = cov / np.mean(np.diag(cov))
     n = cov.shape[0]
-    w = np.ones(n) / n
+    w = 1.0 / np.sqrt(np.diag(cov))
     for _ in range(iters):
-        rc = w * (cov @ w)
-        w = w * (rc.mean() / rc) ** 0.5
-        w /= w.sum()
-    return w
+        old = w.copy()
+        for i in range(n):
+            c = cov[i] @ w - cov[i, i] * w[i]
+            w[i] = (-c + np.sqrt(c * c + 4 * cov[i, i] / n)) / (2 * cov[i, i])
+        if np.abs(w - old).max() < tol:
+            break
+    return w / w.sum()
 
 
 def aw_weights(hist):
@@ -58,7 +69,7 @@ def main():
     args = p.parse_args()
     start = pd.Timestamp(args.start)
     px = data.prices(ASSETS, (start - pd.DateOffset(months=18)).strftime("%Y-%m-%d"))
-    rets = px[ASSETS].pct_change()
+    rets = px[ASSETS].pct_change(fill_method=None)
     rf = data.risk_free_daily(rets.index)
     ex = rets.sub(rf, axis=0)
     dates = bt.rebalance_dates(rets.index, start)
@@ -73,13 +84,15 @@ def main():
             w = w * min(args.target_vol / pv, 3.0)
         rows[d] = w
     W = pd.DataFrame(rows).T
-    ret, to = bt.run_weights(ex, W, args.cost_bps)
+    ret, to = bt.run_weights(ex, W, args.cost_bps, args.lag_days)
     ret = ret + rf.loc[ret.index]
     sixty = pd.DataFrame({"SPY": 0.6, "IEF": 0.4}, index=W.index)
-    r6, t6 = bt.run_weights(rets, sixty, args.cost_bps)
+    r6, t6 = bt.run_weights(rets, sixty, args.cost_bps, args.lag_days)
     print(f"{len(ASSETS)} ETFs, 4 environments, window {args.window} days, cost {args.cost_bps:g} bps\n")
     bt.show({"All Weather (our weights)": (ret, to), "60/40 SPY/IEF": (r6, t6)},
-            ["environment-to-asset map is from Bridgewater's paper; weights, windows and ETFs are our choices"])
+            ["environment-to-asset map is from Bridgewater's paper; weights, windows and ETFs are our choices"],
+            rf=rf, funded=("All Weather (our weights)", "60/40 SPY/IEF"))
+    bt.verdict(SLUG, ret, PUBLISHED, rf=rf, bench=r6)
     hist = rets.iloc[-args.window:]
     w, b = aw_weights(hist)
     if args.target_vol > 0:
@@ -88,7 +101,7 @@ def main():
     pos = pd.DataFrame({"weight": w, "last_close": px[ASSETS].iloc[-1]}).sort_values("weight", ascending=False)
     print(pos.round(4).to_string())
     print("capital share per environment sleeve: " + ", ".join(f"{k} {v:.0%}" for k, v in b.items()))
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":

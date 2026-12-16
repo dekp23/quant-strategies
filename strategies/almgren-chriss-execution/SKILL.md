@@ -18,7 +18,7 @@ Robert Almgren and Neil Chriss.
 
 1. Liquidate X shares over time T in N slices of length tau. Price is an arithmetic random walk with volatility sigma; permanent impact is linear (gamma), temporary impact is linear (eta).
 2. Minimise expected cost + lambda x variance. With eta_tilde = eta - gamma x tau / 2 and kappa_tilde^2 = lambda x sigma^2 / eta_tilde, kappa solves cosh(kappa tau) = 1 + (kappa_tilde tau)^2 / 2.
-3. Holdings: x_j = sinh(kappa (T - t_j)) / sinh(kappa T) x X. Trade list: n_j = x(j-1) - x(j). Higher risk aversion front-loads the sales; the half-life of the trade is 1 / kappa.
+3. Holdings: x_j = sinh(kappa (T - t_j)) / sinh(kappa T) x X. Trade list: n_j = x(j-1) - x(j). Higher risk aversion front-loads the sales; the paper calls 1 / kappa the half-life, but it is the time for the position to fall by a factor of e, not by half.
 4. sigma and average volume come from SPY (or `--universe TICKER`). gamma, eta and the fixed cost per share are assumptions you set in basis points (`--temp-impact-bps`, `--perm-impact-bps`, `--half-spread-bps`).
 
 ## Data
@@ -28,13 +28,19 @@ yfinance adjusted close and volume of the ticker.
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/almgren-chriss-execution/strategy.py --universe SPY --days 5 --steps 20
 ```
 
 ## Read the output
 
-This is an execution tool, so there is no return table. It prints the efficient frontier (expected cost, standard deviation, half-life per risk aversion), checks the formula against a simulation, and lists the first slices of the optimal and TWAP schedules.
+This is an execution tool, so there is no return table. It prints the efficient frontier (expected cost, standard deviation and 1 / kappa per risk aversion), checks the formula against a simulation, and lists the first slices of the optimal and TWAP schedules.
+
+## Known limits
+
+- The impact numbers are assumptions, not estimates. The schedule is only as good as `--temp-impact-bps` and `--perm-impact-bps`.
+- It has no return, so it prints `VERDICT ... NOT A STRATEGY`.
 
 ## Source
 

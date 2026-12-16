@@ -19,7 +19,7 @@ Formulas by Zura Kakushadze (Quantigic), published in the paper with the permiss
 1. The formulas are Appendix A.1 of the paper, kept as text in `_formulas.py` and parsed by `alphas.py` into the operators of Appendix A.2: rank, delay, delta, correlation, covariance, scale, signedpower, decay_linear, indneutralize, ts_min, ts_max, ts_argmax, ts_argmin, ts_rank, min, max, sum, product, stddev, adv{d}.
 2. Choices where the paper leaves room: ts_rank returns rank / d in (0, 1]; ts_argmax and ts_argmin count 1 for the oldest day of the window to d for today; non-integer windows are floored (as the paper says); min and max with a number as second argument are ts_min and ts_max, otherwise element-wise; a correlation over a full window with zero variance is set to 0; adv{d} is average daily share volume (the paper says dollar volume, but alphas such as #7 then become constant; `--adv-dollars` gives the literal reading).
 3. vwap is not in free daily data, so by default vwap = (high + low + close) / 3. Those alphas are marked with * in the output. `--exact-only` skips them.
-4. IndNeutralize at the sector level (#58, #76, #79, #82) uses a ten-sector map of the built-in universe.
+4. IndNeutralize at the sector level (#58, #76, #79, #82) uses a nine-sector map of the built-in universe.
 5. Skipped (15): #56 needs market cap. #48, #67, #90, #100 need GICS sub-industry. #59, #63, #69, #70, #80, #87, #89, #91, #93, #97 need GICS industry. None of these is available for free.
 6. The formulas remain the property of their authors and WorldQuant as stated in the paper; the parser and runner are MIT.
 
@@ -30,13 +30,24 @@ yfinance adjusted OHLCV for the 65 stocks in `_lib/universes.py` (four years of 
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/worldquant-101-alphas/run.py
 ```
 
 ## Read the output
 
-One line per alpha: its one-year information coefficient (mean daily rank correlation of the alpha with the next day's return), the share of positive days, today's five highest and five lowest names, then the list of skipped alphas. `strategies/out/worldquant-101-alphas_positions.csv` has the latest alpha values per stock. Use `--only 1,6,101` for a few alphas.
+One line per alpha: its one-year information coefficient (IC, mean daily rank correlation of the alpha with the next day's return), the t-stat of the IC, the share of positive days, the IC when trading one close later, today's five highest and five lowest names, then the list of skipped alphas. `strategies/out/worldquant-101-alphas_positions.csv` has the latest alpha values per stock. Use `--only 1,6,101` for a few alphas.
+
+## Pass test
+
+None. The script prints `VERDICT worldquant-101-alphas: NOT A STRATEGY`. It scans raw signals before costs, it does not trade them.
+
+## Known limits
+
+- Testing 86 alphas at once produces about four with |t| above 2 by luck. Trust only the line corrected for the number of tests, and then only as a reason to build a proper test.
+- The paper's alphas hold for days, on a broad universe, with low costs. 65 large stocks are a much harder place for them.
+- IC assumes trading at the very close that produced the signal. Compare it with the one-day-later column.
 
 ## Source
 

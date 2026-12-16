@@ -22,22 +22,32 @@ AQR Capital Management. Brian Hurst, Yao Hua Ooi and Lasse Heje Pedersen.
 4. Scale the combined portfolio to a 10% annualised ex-ante volatility, using three years of daily returns for the covariance.
 5. Rebalance monthly.
 
-Substitutions: 16 ETFs stand in for the 67 markets, signs use total returns, only instruments with three full years of history are held, the scale factor is capped at 6x (`--max-lev`).
+Substitutions: 16 ETFs stand in for the 67 markets, signs and returns are in excess of the risk-free rate, only instruments with three full years of history are held, the scale factor is capped at 6x (`--max-lev`).
 
 ## Data
 
-yfinance adjusted prices of the same 16 ETFs as aqr-tsmom.
+yfinance adjusted prices of the same 16 ETFs as aqr-tsmom; Ken French daily RF.
 
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/aqr-century-trend/strategy.py
 ```
 
 ## Read the output
 
 Backtest table, then today's weights with the three signs per ETF. Where the 1, 3 and 12 month signs disagree the position is small.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/aqr-century-trend_verdict.json`. The test uses only the years after the source was published (2017), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The 10% target usually needs leverage (cap 6x). `paper_weight` in the csv is capped at 1x.
+- Same ETF caveats as `aqr-tsmom`, and the two are highly related: do not count them as two independent ideas.
 
 ## Source
 

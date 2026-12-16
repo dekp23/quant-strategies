@@ -17,6 +17,7 @@ from _lib import bt, cli, data
 from _lib.universes import SECTOR_OF, SP65
 
 SLUG = "avellaneda-lee-stat-arb"
+PUBLISHED = 2010
 WIN = 60
 KAPPA_MIN = 252.0 / 30.0                                           # mean reversion faster than 30 days
 B_MAX = float(np.exp(-KAPPA_MIN / 252.0))                          # = 0.9672
@@ -54,7 +55,8 @@ def main():
     px = data.prices(tick + etfs, (start - pd.DateOffset(months=5)).strftime("%Y-%m-%d"))
     tick = [t for t in tick if t in px.columns]
     etfs = sorted({SECTOR_OF.get(t, "SPY") for t in tick})
-    rets = px.pct_change()
+    rets = px.pct_change(fill_method=None)
+    ex = rets.sub(data.risk_free_daily(px.index), axis=0)               # the hedge is not dollar neutral: charge cash on the gap
     Rs = rets[tick].values
     etf_idx = {e: i for i, e in enumerate(etfs)}
     Re = rets[etfs].values
@@ -85,18 +87,20 @@ def main():
             W[t, N + i] = -(state[members] * beta[members]).sum() / N
         last = (s.copy(), beta.copy(), state.copy())
     Wdf = pd.DataFrame(W, index=px.index, columns=tick + etfs)
-    ret, to = bt.run_daily(rets[tick + etfs], Wdf, args.cost_bps)
+    ret, to = bt.run_daily(ex[tick + etfs], Wdf, args.cost_bps, args.lag_days)
     print(f"{N} stocks hedged with {len(etfs)} sector ETFs, {WIN}-day window, cost {args.cost_bps:g} bps\n")
     bt.show({"Stat arb s-score": (ret, to)},
-            ["no borrow fees or financing are charged; today's mega caps only, so the history is survivor-biased",
+            ["no borrow fees are charged on the shorts; today's mega caps only, so the history is survivor-biased",
              "the paper tests 2000-2004 ETF simulations; the 1.25 / 0.75 / 0.50 thresholds are theirs"])
+    bt.verdict(SLUG, ret, PUBLISHED)
     s, beta, state = last
     pos = pd.DataFrame({"s_score": s, "beta_to_etf": beta, "etf": [SECTOR_OF.get(t, "SPY") for t in tick],
                         "position": np.where(state > 0, "long", np.where(state < 0, "short", "flat"))}, index=tick)
     live = pos[pos.position != "flat"].sort_values("s_score")
     print(f"\nopen positions as of {px.index[-1].date()} (long = buy stock, sell beta dollars of the ETF)")
     print(live.round(3).to_string() if len(live) else "none")
-    bt.save_positions(SLUG, pos.sort_values("s_score"))
+    legs = pd.DataFrame({"weight": Wdf.iloc[-1]}).join(pos)          # stocks and their ETF hedges
+    bt.save_positions(SLUG, legs.sort_values("s_score"), rets)
 
 
 if __name__ == "__main__":

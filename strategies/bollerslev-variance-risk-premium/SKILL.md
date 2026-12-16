@@ -27,13 +27,23 @@ yfinance ^VIX and SPY; Ken French daily RF.
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/bollerslev-variance-risk-premium/strategy.py
 ```
 
 ## Read the output
 
 Regression table, backtest against SPY buy and hold, then today's VIX, implied and realised variance, VRP, the predicted excess return and the position.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/bollerslev-variance-risk-premium_verdict.json`. The test uses only the years after the source was published (2009), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the alpha of the rule against holding SPY and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The trading rule was made up in this repo. The paper only has the regression.
+- VIX squared and daily returns are rough stand-ins for the paper's intraday data.
 
 ## Source
 

@@ -21,6 +21,7 @@ esac
 DATE="$(date +%F)"
 OUT="out/astra/$DATE"
 mkdir -p "$OUT"
+export QS_RUN_DATE="$DATE"     # one date for the whole night, also after midnight
 
 ARGS=(exec -m gpt-6.3-astra -s workspace-write -c sandbox_workspace_write.network_access=true --skip-git-repo-check -C "$ROOT" -o "$OUT/last_message.md")
 if [ "$EFFORT" = "persistent" ]; then

@@ -9,6 +9,8 @@ def parser(description, start, universe=None, cost_bps=5.0):
                        help="comma separated tickers (default: the built-in list)")
     p.add_argument("--cost-bps", type=float, default=cost_bps,
                    help="cost per unit of traded notional in basis points (default %(default)s)")
+    p.add_argument("--lag-days", type=int, default=1,
+                   help="sessions between the close that gives the signal and the close it is traded at (default %(default)s)")
     return p
 
 

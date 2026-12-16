@@ -15,6 +15,7 @@ import pandas as pd
 from _lib import bt, cli, data
 
 SLUG = "thorp-kelly-sizing"
+PUBLISHED = 2006
 DEFAULT = ["SPY", "QQQ", "TLT", "GLD", "IEF"]
 
 
@@ -38,7 +39,7 @@ def kelly_weights(rets, rf, fraction, max_lev, window):
 def main():
     p = cli.parser(__doc__, "2008-01-01", DEFAULT)
     p.add_argument("--fraction", type=float, default=0.5, help="fraction of full Kelly (default %(default)s)")
-    p.add_argument("--max-lev", type=float, default=2.0, help="cap on total exposure (default %(default)s)")
+    p.add_argument("--max-lev", type=float, default=1.0, help="cap on total exposure (default %(default)s: no leverage, the house rule)")
     p.add_argument("--window", type=int, default=252, help="days used to estimate m and s")
     p.add_argument("--bet", default="", help="discrete bet calculator, e.g. --bet 0.55,1.0 for p=0.55 at even odds")
     args = p.parse_args()
@@ -49,7 +50,7 @@ def main():
     tick = cli.tickers(args)
     start = pd.Timestamp(args.start)
     px = data.prices(tick, (start - pd.DateOffset(months=15)).strftime("%Y-%m-%d"))
-    rets = px.pct_change()
+    rets = px.pct_change(fill_method=None)
     rf = data.risk_free_daily(rets.index)
     ex = rets.sub(rf, axis=0)
     dates = bt.rebalance_dates(rets.index, start)
@@ -60,13 +61,15 @@ def main():
             continue
         rows[d] = kelly_weights(h, rf.loc[:d], args.fraction, args.max_lev, args.window)
     W = pd.DataFrame(rows).T
-    ret, to = bt.run_weights(ex, W, args.cost_bps)
+    ret, to = bt.run_weights(ex, W, args.cost_bps, args.lag_days)
     ret = ret + rf.loc[ret.index]
-    ew, tew = bt.run_weights(ex, pd.DataFrame(1.0 / px.shape[1], index=W.index, columns=px.columns), args.cost_bps)
+    ew, tew = bt.run_weights(ex, pd.DataFrame(1.0 / px.shape[1], index=W.index, columns=px.columns), args.cost_bps, args.lag_days)
     ew = ew + rf.loc[ew.index]
     print(f"{px.shape[1]} assets, {args.fraction:g} x Kelly, max exposure {args.max_lev:g}x, {args.window}-day estimates, cost {args.cost_bps:g} bps\n")
     bt.show({f"{args.fraction:g}x Kelly, long only": (ret, to), "equal weight": (ew, tew)},
-            ["m and s are noisy estimates and the paper notes bets are generally reduced in practice, hence the Kelly fraction; cash earns and leverage costs the risk-free rate"])
+            ["m and s are noisy estimates and the paper notes bets are generally reduced in practice, hence the Kelly fraction; cash earns and leverage costs the risk-free rate"],
+            rf=rf, funded=(f"{args.fraction:g}x Kelly, long only", "equal weight"))
+    bt.verdict(SLUG, ret, PUBLISHED, rf=rf, bench=ew)
     hist = rets.iloc[-args.window:]
     w = kelly_weights(rets, rf, args.fraction, args.max_lev, args.window)
     m = hist.mean() * 252
@@ -74,7 +77,7 @@ def main():
     pos = pd.DataFrame({"weight": w, "m_annual": m, "s_annual": hist.std() * np.sqrt(252), "full_kelly": (m - r) / (hist.var() * 252)})
     print(f"\nKelly sizes as of {rets.index[-1].date()} (r = {r:.2%}; weight = fraction of capital, rest in cash)")
     print(pos.round(4).to_string())
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":

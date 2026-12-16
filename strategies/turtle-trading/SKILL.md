@@ -25,7 +25,7 @@ The source PDF is a scan with no text layer, so no exact quote is given. In shor
 7. Exit: System 1 on the 10-day opposite extreme, System 2 on the 20-day opposite extreme.
 8. Limits: 4 units per market, 6 per closely correlated group, 12 in one direction. (The loosely correlated limit of 10 is not used.)
 9. Cut the notional account by 20% for each 10% loss. Our reading: the loss is measured from the equity at the start of each calendar year.
-10. ETF substitutions: 15 ETFs for futures, dollars per point = 1 per share, total gross exposure capped at 2x equity (`--max-gross`), no financing or interest.
+10. ETF substitutions: 15 ETFs for futures, dollars per point = 1 per share, total gross exposure capped at 1x equity (`--max-gross`, the rules themselves have no such cap). Cash earns and borrowing pays the risk-free rate.
 
 ## Data
 
@@ -34,13 +34,23 @@ yfinance adjusted open, high, low and close for SPY, QQQ, IWM, EFA, EEM, TLT, IE
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/turtle-trading/strategy.py
 ```
 
 ## Read the output
 
 A table for System 1, System 2 and a half-and-half blend, then each open unit group with direction, average entry, stop, N, and the breakout levels for tomorrow.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/turtle-trading_verdict.json`. The test uses only the years after the source was published (2003), net of costs. Breakouts are filled inside the day at the breakout price or the open, whichever is worse. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- The rules risk 1% per N with a stop at 2N, so about 2% per unit. For the 0.5% house limit run `--risk 0.0025`.
+- Daily bars hide the order of events inside a day. A close through the stop on the entry day counts as stopped out; other same-day stops are missed.
 
 ## Source
 

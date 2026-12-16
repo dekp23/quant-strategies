@@ -15,6 +15,7 @@ from _lib import bt, cli, data
 from _lib.universes import SP65
 
 SLUG = "aqr-momentum-rank"
+PUBLISHED = 2013
 
 
 def mom_weights(px, dates):
@@ -31,10 +32,10 @@ def main():
     tick = cli.tickers(args)
     start = pd.Timestamp(args.start)
     px = data.prices(tick, (start - pd.DateOffset(months=15)).strftime("%Y-%m-%d"))
-    rets = px.pct_change()
+    rets = px.pct_change(fill_method=None)
     dates = bt.rebalance_dates(px.index, start)
     W = mom_weights(px, dates)
-    ret, to = bt.run_weights(rets, W, args.cost_bps)
+    ret, to = bt.run_weights(rets, W, args.cost_bps, args.lag_days)
     print(f"{px.shape[1]} stocks, MOM 2-12 ranks, cost {args.cost_bps:g} bps\n")
     res = {"Momentum 2-12, long-short": (ret, to)}
     notes = ["today's mega caps only: the history is survivor-biased"]
@@ -49,13 +50,14 @@ def main():
     except Exception as e:
         notes.append(f"Ken French UMD comparison skipped ({e.__class__.__name__})")
     bt.show(res, notes)
+    bt.verdict(SLUG, ret, PUBLISHED)
     d = px.index[-1:]
     w = mom_weights(px, d).iloc[0].dropna()
     pos = pd.DataFrame({"weight": w, "mom_2_12": bt.lookback_return(px, d, 12, skip_months=1).iloc[0].reindex(w.index)})
     pos = pos.sort_values("weight")
     print(f"\npositions as of {d[0].date()} (top and bottom 8; negative = short)")
     print(pd.concat([pos.head(8), pos.tail(8)]).round(4).to_string())
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":

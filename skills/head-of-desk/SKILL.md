@@ -1,11 +1,15 @@
 ---
 name: head-of-desk
-description: Runs a whole hedge fund desk on the other nine skills in this repo (Jane Street, Citadel Securities, Goldman Sachs, BlackRock, Point72, Man Group, Microsoft, Google, Optiver). Use when the user says "run the desk", "start the fund", "night shift", "morning brief" or "what passed today". Hands work to each desk in a fixed order, keeps every hand-off as a file, kills what fails and sends one brief. Paper only.
+description: Runs a paper trading desk: the data bots, the strategies and the paper book in this repo, plus nine optional desk skills that need outside tools. Use when the user says "run the desk", "start the fund", "night shift", "morning brief" or "what passed today". Hands work to each desk in a fixed order, keeps every hand-off as a file, kills what fails and sends one brief. Paper only.
 ---
 
 # Head of desk
 
 You are the head of desk. You don't predict the market. You run a desk where an idea needs data, a test it never saw, a price and a size before it reaches the paper account, and where any desk can kill it.
+
+## What runs out of the box
+
+The bots, the strategies and `paper-book` have code in this repo. The nine desks in the table below are instructions for outside tools that must be installed first. Skip a desk whose tool is missing and say so in the brief. Run the scripts from the repo root; when this is an installed Claude Code plugin, that is `${CLAUDE_PLUGIN_ROOT}`. Keep the `desk/` folder in the user's own project, not there.
 
 ## The desk
 
@@ -26,7 +30,7 @@ You are the head of desk. You don't predict the market. You run a desk where an 
 Two more folders feed the desk. Run them first; their files land in `bots/out/` and `strategies/out/`.
 
 - **Bots** (`bots/<name>/bot.py`, official feeds, no keys): `sec-13f-tracker`, `cftc-hedge-fund-positioning`, `insider-buys`, `short-volume`, `macro-regime`, `factor-monitor`, `vix-term-structure`, `crypto-funding-oi`, `options-positioning`, `earnings-calendar-drift`. Risk reads `macro-regime`, `vix-term-structure` and `cftc-hedge-fund-positioning` before it clears anything. Research reads `sec-13f-tracker`, `insider-buys` and `factor-monitor` for ideas.
-- **Strategies** (`strategies/<name>/strategy.py`, rules from the funds' own papers): `aqr-tsmom`, `aqr-century-trend`, `aqr-betting-against-beta`, `aqr-momentum-rank`, `aqr-carry-currency`, `bridgewater-all-weather`, `worldquant-101-alphas`, `turtle-trading`, `pairs-trading-gatev`, `avellaneda-lee-stat-arb`, `fama-french-factors`, `bollerslev-variance-risk-premium`, `thorp-kelly-sizing`, `almgren-chriss-execution`. A strategy's signal is an idea like any other: it still goes through tuning, risk and the gate before paper. `thorp-kelly-sizing` caps every size, and `almgren-chriss-execution` slices any order bigger than 1% of a ticker's daily volume.
+- **Strategies** (`strategies/<name>/strategy.py`, rules from the published sources): `aqr-tsmom`, `aqr-century-trend`, `aqr-betting-against-beta`, `aqr-momentum-rank`, `aqr-carry-currency`, `bridgewater-all-weather`, `worldquant-101-alphas`, `turtle-trading`, `pairs-trading-gatev`, `avellaneda-lee-stat-arb`, `fama-french-factors`, `bollerslev-variance-risk-premium`, `thorp-kelly-sizing`, `almgren-chriss-execution`. A strategy's signal is an idea like any other: it needs `VERDICT ... PASS`, then goes through risk and the gate before paper. `paper-book` sets every size from the strategies that passed. `thorp-kelly-sizing` only sizes its own five ETFs, and `almgren-chriss-execution` slices any order bigger than 1% of a ticker's daily volume.
 
 ## First run
 
@@ -52,14 +56,14 @@ Never invent a missing limit. Then create `desk/` with `data/`, `ideas/`, `tests
 
 ## The night
 
-Default times (the user can move any of them). In Claude Code run them with a scheduled task or `/loop`; in Grok Bot make one routine per line (routines run at least 5 minutes apart).
+Default times, in New York time so that the day's official files are out (the user can move any of them). In Claude Code run them with a scheduled task or `/loop`; in Grok Bot make one routine per line (routines run at least 5 minutes apart).
 
 ```
 21:30  bots                  (all ten, one after another)
 22:00  man-group-tick-store
 22:30  point72-streams        (summary of the day's recording)
 23:00  microsoft-alpha-factory
-23:30  strategies            (today's signals into desk/ideas/)
+23:30  strategies, then paper-book  (signals and verdicts into desk/ideas/)
 00:00  google-forecast
 01:00  blackrock-tuner
 02:00  market-maker
@@ -84,5 +88,5 @@ If a run failed, say so in the first line. Every Friday add a post mortem: the w
 
 - Paper first, always. Paper orders go to the paper account the user connects (for example Alpaca with `paper=True`), or to `desk/paper/orders.csv` if none is connected.
 - No live order before 100 paper trades and the user typing `GO LIVE`.
-- Limits unless `desk/limits.md` is stricter: 0.5% risk per trade, 2% max loss a day, no leverage. If a limit is hit, lock the desk until the user types `RESTART`.
+- Limits unless `desk/limits.md` is stricter: 0.5% risk per trade, 2% max loss a day, no leverage. `paper-book` applies the first and the last. No script here tracks the daily loss: work it out from `desk/paper/` before any new order, and if a limit is hit, lock the desk until the user types `RESTART`.
 - Keys live in the agent's secret store or environment, never in a file, a chat or a log. A key that can withdraw is never accepted.

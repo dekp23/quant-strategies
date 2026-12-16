@@ -86,15 +86,18 @@ def main():
         ago = s[s.index <= s.index[-1] - pd.DateOffset(months=1)]
         latest[sid] = float(last)
         rows.append(dict(series=sid, name=labels[sid], date=str(s.index[-1].date()), last=float(last),
-                         chg_1m=float(last - ago.iloc[-1]) if len(ago) else float("nan"), pctile=float((win <= last).mean() * 100)))
+                         chg_1m=float(last - ago.iloc[-1]) if len(ago) else float("nan"), pctile=float((win <= last).mean() * 100),
+                         hist_y=round((s.index[-1] - win.index[0]).days / 365.25, 1)))
     r = pd.DataFrame(rows)
     v = r.copy()
     for c in ("last", "chg_1m"):
         v[c] = v[c].map(lambda x: "-" if x != x else f"{x:+.2f}")
-    v["pctile"] = v.pctile.map("{:.0f}".format).rename(f"pctile_{a.years}y")
-    v = v.rename(columns={"pctile": f"pctile_{a.years}y"})
+    v["pctile"] = v.pctile.map("{:.0f}".format)
     print(table(v))
-    print("\n(pctile = share of the last years of readings at or below today's)")
+    print(f"\n(pctile = share of readings at or below today's, over hist_y years of history; {a.years} asked)")
+    short = [x["series"] for x in rows if x["hist_y"] < a.years - 0.5]
+    if short:
+        print(f"Less than {a.years} years available from FRED: {', '.join(short)}. Their percentiles cover the shorter window in hist_y.")
     rl = pd.DataFrame(rules(latest))
     head("Regime table (simple rules, stated here and in bot.py)")
     print(table(rl))

@@ -30,13 +30,23 @@ yfinance adjusted prices (dividends reinvested) and volume.
 ## Run
 
 ```bash
-pip install -r strategies/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r strategies/requirements.txt
 python strategies/pairs-trading-gatev/strategy.py
 ```
 
 ## Read the output
 
-Backtest table, then the closest pairs formed from the last 12 months with the current spread in standard deviations and the action it would trigger.
+Backtest table, then the pairs the backtest holds now (also in the csv), then a preview of what a new period formed today would trade.
+
+## Pass test
+
+The script prints one `VERDICT` line and writes `strategies/out/pairs-trading-gatev_verdict.json`. The test uses only the years after the source was published (2006), net of costs, trading one day after the signal. PASS needs a t-stat of 2 or more on the mean excess return and at least 3 years. Copy the verdict, do not replace it with a judgement.
+
+## Known limits
+
+- Survivor-biased stock list, and no borrow fee on the shorts.
+- The positions are those of the running 6-month period. The preview table is for a period that would start today.
 
 ## Source
 

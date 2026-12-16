@@ -1,6 +1,6 @@
 ---
 name: macro-regime
-description: Pulls yield curve, high-yield spread, financial conditions, Sahm rule, CPI and fed funds from FRED and prints a simple red-flag regime table.
+description: Pulls yield curve, high-yield spread, financial conditions, Sahm rule, CPI and fed funds from FRED and prints a simple red-flag regime table. Use when the user asks for "the macro regime", "is the yield curve inverted", "recession signals", or a quick risk-on or risk-off read.
 ---
 
 # Macro regime
@@ -14,7 +14,8 @@ Seven series from the [FRED](https://fred.stlouisfed.org/) public CSV endpoint `
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/macro-regime/bot.py
 ```
 
@@ -22,7 +23,7 @@ Writes `bots/out/macro-regime_<date>.csv`.
 
 ## Read the report
 
-- First table: latest value, change over one month, and the 5-year percentile of each series.
+- First table: latest value, change over one month, and the percentile of each series over the last 5 years. `hist_y` is the history that was really available: FRED has only served 3 years of the high-yield series since April 2026.
 - Regime table, one rule per row, flag RED when the rule is hit:
 
 | Signal | RED when |

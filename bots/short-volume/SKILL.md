@@ -1,6 +1,6 @@
 ---
 name: short-volume
-description: Reads FINRA daily short sale volume files for a watchlist and compares today's short volume ratio with its 20-day average, plus the highest ratios market-wide.
+description: Reads FINRA daily short sale volume files for a watchlist and compares today's short volume ratio with its 20-day average, plus the highest ratios market-wide. Use when the user asks for "short volume", "is GME being shorted", or an unusual jump in shorting on a ticker. Not for short interest.
 ---
 
 # Short volume
@@ -12,7 +12,8 @@ FINRA Reg SHO daily short sale volume files, one per trading day: `https://cdn.f
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/short-volume/bot.py
 python bots/short-volume/bot.py --tickers "GME,AMC,NVDA,SPY" --window 20
 ```

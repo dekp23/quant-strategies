@@ -14,6 +14,7 @@ import pandas as pd
 from _lib import bt, cli, data
 
 SLUG = "aqr-carry-currency"
+PUBLISHED = 2018
 # currency: (yfinance pair, True if quoted as foreign per USD, FRED 3-month interbank rate id)
 FX = {
     "EUR": ("EURUSD=X", False, "IR3TIB01EZM156N"), "GBP": ("GBPUSD=X", False, "IR3TIB01GBM156N"),
@@ -27,7 +28,9 @@ USD_RATE = "IR3TIB01USM156N"
 
 def rate_daily(series_id, index):
     s = data.fred(series_id).copy()
-    s.index = s.index + pd.offsets.MonthEnd(0)       # a month's rate is known at the end of that month
+    # FRED stamps a monthly average on the first of its month and publishes it weeks later:
+    # treat it as known only at the end of the following month
+    s.index = s.index + pd.offsets.MonthEnd(0) + pd.offsets.MonthEnd(1)
     return s.reindex(index.union(s.index)).ffill().reindex(index) / 100.0
 
 
@@ -55,22 +58,24 @@ def main():
         last_obs[k] = data.fred(FX[k][2]).index[-1].strftime("%Y-%m")
     rates = pd.DataFrame(rates)
     diff = rates.sub(usd, axis=0)
-    rets = spot.pct_change() + diff.shift(1) / 252.0        # spot move plus carry earned over the day
+    days = pd.Series(spot.index, index=spot.index).diff().dt.days.fillna(0)
+    rets = spot.pct_change(fill_method=None) + diff.shift(1).mul(days / 365.0, axis=0)   # spot move plus interest for the days held
     dates = bt.rebalance_dates(spot.index, start)
     W = pd.DataFrame({d: carry_weights(diff.loc[d]) for d in dates}).T
-    ret, to = bt.run_weights(rets, W, args.cost_bps)
-    ew = (spot.pct_change()).mean(axis=1).loc[ret.index]
+    ret, to = bt.run_weights(rets, W, args.cost_bps, args.lag_days)
+    ew = spot.pct_change(fill_method=None).mean(axis=1).loc[ret.index]
     print(f"{spot.shape[1]} currencies vs USD, cost {args.cost_bps:g} bps\n")
     bt.show({"FX carry, rank-weighted": (ret, to), "equal-weight long foreign (spot)": (ew, None)},
             ["rates are monthly FRED 3-month interbank series; last observation by currency: "
              + ", ".join(f"{k} {v}" for k, v in last_obs.items()),
-             "a stale rate is carried forward until FRED publishes the next month"])
+             "a stale rate is carried forward until FRED publishes the next month; each month is used one month late, as in real life"])
+    bt.verdict(SLUG, ret, PUBLISHED)
     d = spot.index[-1]
     w = carry_weights(diff.loc[d])
     pos = pd.DataFrame({"weight": w, "carry_pct": diff.loc[d].reindex(w.index) * 100}).sort_values("weight")
     print(f"\npositions as of {d.date()} (long/short the currency against USD)")
     print(pos.round(4).to_string())
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":

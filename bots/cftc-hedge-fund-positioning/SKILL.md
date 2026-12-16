@@ -1,6 +1,6 @@
 ---
 name: cftc-hedge-fund-positioning
-description: Pulls the CFTC Traders in Financial Futures report and shows Leveraged Funds net positions in S&P 500, Nasdaq-100, 2Y and 10Y Treasury, EUR, JPY, VIX and CME Bitcoin futures with weekly change and 3-year percentile.
+description: Pulls the CFTC Traders in Financial Futures report and shows Leveraged Funds net positions in S&P 500, Nasdaq-100, 2Y and 10Y Treasury, EUR, JPY, VIX and CME Bitcoin futures with weekly change and 3-year percentile. Use when the user asks "how are hedge funds positioned", "what does the COT report say", or whether a futures trade is crowded.
 ---
 
 # CFTC hedge fund positioning
@@ -14,7 +14,8 @@ Markets: E-mini S&P 500, E-mini Nasdaq-100, 10Y and 2Y Treasury notes, Euro FX, 
 ## Run
 
 ```bash
-pip install -r bots/requirements.txt
+cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a clone, stay in the repo root
+python -m pip install -r bots/requirements.txt
 python bots/cftc-hedge-fund-positioning/bot.py
 python bots/cftc-hedge-fund-positioning/bot.py --markets "E-mini S&P 500,VIX futures" --years 5
 ```

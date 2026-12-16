@@ -12,9 +12,11 @@ import requests
 from requests.adapters import HTTPAdapter
 
 BOTS_DIR = Path(__file__).resolve().parent
-CACHE_DIR = BOTS_DIR / ".cache"
-OUT_DIR = BOTS_DIR / "out"
-DEFAULT_UA = "quant-strategies research bot admin@example.com"
+# QS_HOME moves the cache and the output out of the repo (useful when it is installed as a plugin)
+_HOME = Path(os.environ["QS_HOME"]) / "bots" if os.environ.get("QS_HOME") else BOTS_DIR
+CACHE_DIR = _HOME / ".cache"
+OUT_DIR = _HOME / "out"
+DEFAULT_UA = "quant-strategies research bot"
 
 
 class _SystemTrustAdapter(HTTPAdapter):
@@ -29,6 +31,13 @@ class _SystemTrustAdapter(HTTPAdapter):
             pass
         kwargs["ssl_context"] = ctx
         super().init_poolmanager(*args, **kwargs)
+
+
+def require_sec_contact():
+    """SEC asks every script for a real contact. Stop instead of sending a made-up one."""
+    ua = os.environ.get("SEC_USER_AGENT", "")
+    if "@" not in ua or "example.com" in ua:
+        sys.exit('SEC_USER_AGENT is not set. SEC requires a contact, for example: export SEC_USER_AGENT="Your Name you@your-domain.com"')
 
 
 def session(user_agent=None):
@@ -80,7 +89,8 @@ def get_json(url, **kw):
 
 
 def today():
-    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+    """Run date for file names: QS_RUN_DATE if set (a night run that crosses midnight keeps one date), else the local date."""
+    return os.environ.get("QS_RUN_DATE") or dt.date.today().isoformat()
 
 
 def write_out(slug, df=None, obj=None):

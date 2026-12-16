@@ -5,6 +5,7 @@ Cache entries expire after 12 hours (prices, FRED) or 7 days (zips, xlsx).
 """
 import hashlib
 import io
+import os
 import pickle
 import re
 import time
@@ -17,11 +18,18 @@ import pandas as pd
 import requests
 
 ROOT = Path(__file__).resolve().parents[1]
-CACHE = ROOT / ".cache"
-OUT = ROOT / "out"
+# QS_HOME moves the cache and the output out of the repo (useful when it is installed as a plugin)
+_HOME = Path(os.environ["QS_HOME"]) / "strategies" if os.environ.get("QS_HOME") else ROOT
+CACHE = _HOME / ".cache"
+OUT = _HOME / "out"
 FRENCH = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
 AQR = "https://www.aqr.com/-/media/AQR/Documents/Insights/Data-Sets/"
 UA = {"User-Agent": "Mozilla/5.0 (strategies research script)"}
+
+
+def run_date():
+    """QS_RUN_DATE if set (a night run that crosses midnight keeps one date), else the local date."""
+    return os.environ.get("QS_RUN_DATE") or date.today().isoformat()
 
 
 def _path(kind, key, ext):
@@ -46,16 +54,44 @@ def _get(url, timeout=60, headers=UA):
     raise RuntimeError(f"download failed: {url}: {last}")
 
 
+def _session_open(now=None):
+    now = now or pd.Timestamp.now(tz="America/New_York")
+    return (now.hour, now.minute) < (16, 15)
+
+
+def drop_open_session(d, now=None):
+    """Remove today's bar while the US session is still open: an unfinished bar is not a close."""
+    now = now or pd.Timestamp.now(tz="America/New_York")
+    idx = d["close"].index
+    if len(idx) and idx[-1].date() == now.date() and _session_open(now):
+        return {k: v.iloc[:-1] for k, v in d.items()}
+    return d
+
+
+def warn_gaps(asked, close, stale_days=5):
+    """Say which tickers are missing or stale. A silent gap would change the universe without anyone noticing."""
+    missing = [t for t in asked if t not in close.columns]
+    if missing:
+        print(f"WARNING no price data, left out: {', '.join(missing)}")
+    last = close.apply(pd.Series.last_valid_index)
+    stale = [t for t, d in last.items() if len(close.index) > stale_days and d < close.index[-stale_days]]
+    if stale:
+        print(f"WARNING stale price (older than {stale_days} sessions): {', '.join(stale)}")
+
+
 def prices(tickers, start, end=None, ohlcv=False):
     """Adjusted daily prices from yfinance (splits and dividends included).
 
     Returns a close DataFrame (dates x tickers), or with ohlcv=True a dict
-    open/high/low/close/volume of DataFrames. Tickers with no data are dropped.
+    open/high/low/close/volume of DataFrames. Tickers with no data are dropped with a printed warning.
+    Today's bar is dropped until the US close.
     """
     import yfinance as yf
 
     tickers = sorted(set(tickers))
-    key = f"{tickers}|{start}|{end}|{date.today()}"
+    # an unfinished session is cached under its own key, so it is never mistaken for the close later in the day
+    session = "open" if _session_open() else "closed"
+    key = f"{tickers}|{start}|{end}|{date.today()}|{session}"
     p = _path("px", key, "pkl")
     if _fresh(p, 12):
         d = pickle.loads(p.read_bytes())
@@ -88,6 +124,8 @@ def prices(tickers, start, end=None, ohlcv=False):
         last_ok = d["close"].dropna(how="all").index
         d = {f: v.loc[last_ok] for f, v in d.items()}
         p.write_bytes(pickle.dumps(d))
+    d = drop_open_session(d)
+    warn_gaps(tickers, d["close"])
     return d if ohlcv else d["close"]
 
 

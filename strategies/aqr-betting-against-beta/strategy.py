@@ -15,6 +15,7 @@ from _lib import bt, cli, data
 from _lib.universes import SP65
 
 SLUG = "aqr-betting-against-beta"
+PUBLISHED = 2014
 
 
 def betas(px, mkt):
@@ -51,7 +52,7 @@ def main():
     px_all = data.prices(tick + [args.market], (start - pd.DateOffset(years=6)).strftime("%Y-%m-%d"))
     mkt = px_all.pop(args.market)
     px = px_all
-    rets = px.pct_change()
+    rets = px.pct_change(fill_method=None)
     rf = data.risk_free_daily(px.index)
     ex = rets.sub(rf, axis=0)
     B = betas(px, mkt)
@@ -62,12 +63,13 @@ def main():
         if r is not None:
             rows[d], legs[d] = r[0], (r[1], r[2])
     W = pd.DataFrame(rows).T
-    ret, to = bt.run_weights(ex, W, args.cost_bps)
+    ret, to = bt.run_weights(ex, W, args.cost_bps, args.lag_days)
     mk = mkt.pct_change().sub(rf).loc[ret.index]
     print(f"{px.shape[1]} stocks, market {args.market}, cost {args.cost_bps:g} bps (returns are excess of the risk-free rate)\n")
     bt.show({"BAB (stock list)": (ret, to), f"{args.market} excess": (mk, None)},
             ["today's mega caps only: the history is survivor-biased",
              f"average beta of long leg {np.mean([v[0] for v in legs.values()]):.2f}, short leg {np.mean([v[1] for v in legs.values()]):.2f}"])
+    bt.verdict(SLUG, ret, PUBLISHED)
     d = px.index[-1]
     r = bab_weights(B.loc[d])
     if r is None:
@@ -78,7 +80,7 @@ def main():
     pos = pos[pos.weight != 0].sort_values("weight")
     print(f"\npositions as of {d.date()}: beta of long leg {bl:.2f}, short leg {bh:.2f} (weights are fractions of capital)")
     print(pd.concat([pos.head(8), pos.tail(8)]).round(4).to_string())
-    bt.save_positions(SLUG, pos)
+    bt.save_positions(SLUG, pos, rets)
 
 
 if __name__ == "__main__":
