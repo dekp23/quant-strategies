@@ -111,3 +111,12 @@ def test_open_session_bar_is_dropped():
     noon, night = pd.Timestamp("2026-12-16 12:00", tz="America/New_York"), pd.Timestamp("2026-12-16 20:00", tz="America/New_York")
     assert len(data.drop_open_session(d, noon)["close"]) == 1
     assert len(data.drop_open_session(d, night)["close"]) == 2
+
+
+def test_risk_free_rate_keeps_low_rates(monkeypatch):
+    me = pd.date_range("2016-01-31", "2016-12-31", freq="ME")
+    monkeypatch.setattr(data, "ken_french", lambda name: pd.DataFrame({"RF": 0.0002}, index=me))       # 0.02% a month
+    for idx in (pd.bdate_range("2015-12-31", "2017-06-30"), pd.date_range("2015-12-31", "2017-06-30")):  # stocks, crypto
+        r = data.risk_free_daily(idx)
+        assert r.iloc[0] == 0 and (1 + r["2016"]).prod() - 1 == pytest.approx(0.0024, abs=1e-5)
+        assert r["2017-01":"2017-03"].sum() == pytest.approx(0.0002 / 31 * 90, rel=0.03)      # the last rate is carried on

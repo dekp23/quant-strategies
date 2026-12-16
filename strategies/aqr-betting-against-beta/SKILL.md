@@ -27,7 +27,7 @@ Substitutions: 65 large caps (today's survivors) instead of all CRSP stocks, SPY
 
 ## Data
 
-yfinance adjusted prices for the stocks and SPY; Ken French daily RF as the risk-free rate.
+yfinance adjusted prices for the stocks and SPY; Ken French monthly RF as the risk-free rate.
 
 ## Run
 

@@ -23,7 +23,7 @@ Edward O. Thorp.
 
 ## Data
 
-yfinance adjusted prices of SPY, QQQ, TLT, GLD, IEF; Ken French daily RF.
+yfinance adjusted prices of SPY, QQQ, TLT, GLD, IEF; Ken French monthly RF.
 
 ## Run
 

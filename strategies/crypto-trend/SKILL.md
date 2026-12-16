@@ -19,7 +19,7 @@ The paper reports the effect. This trading rule is ours.
 
 ## Data
 
-yfinance BTC-USD and ETH-USD daily closes at midnight UTC, Ken French daily RF.
+yfinance BTC-USD and ETH-USD daily closes at midnight UTC, Ken French monthly RF.
 
 ## Run
 

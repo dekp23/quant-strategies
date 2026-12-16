@@ -26,7 +26,7 @@ Substitutions: 16 ETFs stand in for the 58 futures; returns are ETF returns minu
 
 ## Data
 
-yfinance adjusted prices of SPY, EFA, EEM, IWM, TLT, IEF, GLD, SLV, USO, UNG, DBA, FXE, FXY, FXB, FXA, FXC; Ken French daily RF. No key needed.
+yfinance adjusted prices of SPY, EFA, EEM, IWM, TLT, IEF, GLD, SLV, USO, UNG, DBA, FXE, FXY, FXB, FXA, FXC; Ken French monthly RF. No key needed.
 
 ## Run
 

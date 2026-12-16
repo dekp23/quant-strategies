@@ -26,7 +26,7 @@ Substitutions: 16 ETFs stand in for the 67 markets, signs and returns are in exc
 
 ## Data
 
-yfinance adjusted prices of the same 16 ETFs as aqr-tsmom; Ken French daily RF.
+yfinance adjusted prices of the same 16 ETFs as aqr-tsmom; Ken French monthly RF.
 
 ## Run
 

@@ -226,11 +226,17 @@ def aqr_xlsx(file_name, sheet=None):
 
 
 def risk_free_daily(index):
-    """Daily risk-free return on `index`: Ken French RF, forward-filled past its last date."""
-    rf = ken_french("F-F_Research_Data_Factors_daily_CSV.zip")["RF"]
-    out = rf.reindex(index.union(rf.index)).ffill().reindex(index).fillna(0.0)
-    # a calendar with weekends has 365 days a year, the library has 252
-    return out * (252 / 365) if (index.day_of_week >= 5).mean() > 0.2 else out
+    """Risk-free return per row of `index`: Ken French's monthly T-bill return, spread over calendar days.
+
+    His daily file rounds to 0.01% a day, which turns every year with rates below about 1.2% into zero. The monthly
+    file does not have that problem. After its last month the last rate is carried on.
+    """
+    rf = ken_french("F-F_Research_Data_Factors_CSV.zip")["RF"].dropna()
+    per_day = pd.Series(rf.values / rf.index.days_in_month, index=rf.index.to_period("M"))
+    months = index.to_period("M")
+    every = per_day.reindex(months.union(per_day.index).unique().sort_values()).ffill()
+    gap = pd.Series(index, index=index).diff().dt.days.fillna(1.0)
+    return pd.Series(every.reindex(months).values, index=index).fillna(0.0) * gap
 
 
 def month_ends(index):

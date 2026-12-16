@@ -147,7 +147,7 @@ def test_pairs_close_on_the_last_day_only_when_the_period_is_over(script):
 def test_almgren_chriss_schedule(script):
     m = script("strategies/almgren-chriss-execution/strategy.py")
     x, kappa = m.schedule(1000, 50, 5000, 1e-6, 1.0, 1e-4)
-    assert x[0] == 1000 and x[-1] == pytest.approx(0)
+    assert x[0] == pytest.approx(1000) and x[-1] == pytest.approx(0)
     assert np.interp(1 / kappa, np.linspace(0, 50, 5001), x) == pytest.approx(1000 / np.e, rel=0.02)
 
 

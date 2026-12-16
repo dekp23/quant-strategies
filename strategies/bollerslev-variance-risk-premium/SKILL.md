@@ -22,7 +22,7 @@ Tim Bollerslev, George Tauchen and Hao Zhou (academic; Duke and the Federal Rese
 
 ## Data
 
-yfinance ^VIX and SPY; Ken French daily RF.
+yfinance ^VIX and SPY; Ken French monthly RF.
 
 ## Run
 

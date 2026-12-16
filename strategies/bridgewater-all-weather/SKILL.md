@@ -23,7 +23,7 @@ Bridgewater Associates.
 
 ## Data
 
-yfinance adjusted prices of SPY, DBC, LQD, EMB, IEF, TLT, TIP; Ken French daily RF.
+yfinance adjusted prices of SPY, DBC, LQD, EMB, IEF, TLT, TIP; Ken French monthly RF.
 
 ## Run
 
