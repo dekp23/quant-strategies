@@ -248,19 +248,29 @@ def test_curve_signs(script):
     def table(step):
         close = pd.DataFrame({s: [80 * step ** (i / 12)] for i, s in enumerate(syms)}, index=[day])
         close[chain[0][0]] = np.nan                          # expired
-        return m.curve(chain, close, close * 0 + 100, day)
+        return m.curve(chain, close, close * 0 + 100)
     up, down = m.summary(c, table(1.10)), m.summary(c, table(0.90))
     assert up["front"] == "CLF27" and up["shape"] == "contango" and up["roll_year_pct"] == pytest.approx((1 / 1.1 - 1) * 100)
     assert up["roll_next_pct"] == pytest.approx(up["roll_year_pct"])
     assert down["shape"] == "backwardation" and down["roll_year_pct"] > 0
 
 
-def test_curve_skips_stale_contracts(script):
+def test_curve_uses_one_finished_day(script):
     m = script("bots/futures-curve/bot.py")
-    days = pd.to_datetime(["2026-12-01", "2026-12-15"])
-    close = pd.DataFrame({"CLF27.NYM": [70.0, 71], "CLG27.NYM": [70.0, np.nan], "CLH27.NYM": [70.0, 72]}, index=days)
-    t = m.curve([(s, dt.date(2027, i + 1, 1)) for i, s in enumerate(close)], close, close * 0 + 10, days[-1])
-    assert list(t.symbol) == ["CLF27.NYM", "CLH27.NYM"]
+    days = pd.to_datetime(["2026-12-14", "2026-12-15", "2026-12-16"])
+    noon = pd.Timestamp("2026-12-16 14:20", tz="America/New_York")
+    assert list(m.finished(days, noon)) == list(days[:2]) and len(m.finished(days, noon + pd.Timedelta(hours=3))) == 3
+    close = pd.DataFrame({"CLF27.NYM": [70.0, 71], "CLG27.NYM": [70.0, np.nan], "CLH27.NYM": [70.0, 72], "CLJ27.NYM": [70.0, 90]}, index=days[:2])
+    vol = close * 0 + 10
+    vol.loc[days[1], "CLJ27.NYM"] = 0                        # a price nobody traded at
+    t = m.curve([(s, dt.date(2027, i + 1, 1)) for i, s in enumerate(close)], close, vol)
+    assert list(t.symbol) == ["CLF27.NYM", "CLH27.NYM"] and set(t.day) == {"2026-12-15"}
+
+
+def test_evening_bar_of_tomorrow_is_dropped():
+    d = {"close": pd.DataFrame({"CL=F": [1.0, 2, 3]}, index=pd.to_datetime(["2026-12-15", "2026-12-16", "2026-12-17"]))}
+    f = lambda t: len(data.drop_open_session(d, pd.Timestamp(t, tz="America/New_York"))["close"])
+    assert f("2026-12-16 20:00") == 2 and f("2026-12-16 12:00") == 1 and f("2026-12-17 20:00") == 3
 
 
 def test_commodity_codes_are_checked_by_name(script, monkeypatch):
@@ -300,7 +310,7 @@ def bot(script, monkeypatch, tmp_path):
 
 def test_curve_report(bot, monkeypatch, tmp_path, capsys):
     import yfinance as yf
-    days = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=5)
+    days = pd.bdate_range(end=pd.Timestamp.today().normalize(), periods=5) - pd.Timedelta(days=1)
 
     def download(syms, **k):
         one = pd.DataFrame({s: 70.0 + i for i, s in enumerate(syms)}, index=days)
@@ -309,7 +319,8 @@ def test_curve_report(bot, monkeypatch, tmp_path, capsys):
     for _ in range(2):
         r = bot("futures-curve", {}, "--roots", "CL,NG", "--detail", "CL")
     assert set(r.root) == {"CL", "NG"} and (r["shape"] == "contango").all()
-    assert len(pd.read_csv(tmp_path / "futures-curve_history.csv")) == 2        # a second run on one day replaces the first
+    h = pd.read_csv(tmp_path / "futures-curve_prices_history.csv")
+    assert h.day.nunique() == 1 and not h.symbol.duplicated().any()         # a second run on one day replaces the first
     assert "vs_first" in capsys.readouterr().out
 
 

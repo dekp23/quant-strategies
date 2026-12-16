@@ -67,6 +67,7 @@ def main():
     if not rows:
         sys.exit("no futures prices")
     t = pd.DataFrame(rows).T
+    print(f"closes of {d['close'].index[-1].date()}")
     print(f"account ${args.account:,.0f}, risk {args.risk_pct:g}% (${args.account * args.risk_pct / 100:,.0f}) at a stop of {args.stop_n:g} N, notional at most {args.max_gross:g}x\n")
     show = t.copy()
     for c, f in (("price", "{:,.2f}"), ("N", "{:,.3g}"), ("stop_distance", "{:,.3g}"), ("loss_per_contract", "${:,.0f}"), ("notional", "${:,.0f}"),

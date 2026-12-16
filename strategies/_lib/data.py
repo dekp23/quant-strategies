@@ -73,9 +73,9 @@ def drop_open_session(d, now=None):
     """Remove today's bar while the US session is still open: an unfinished bar is not a close."""
     now = now or pd.Timestamp.now(tz="America/New_York")
     idx = d["close"].index
-    if len(idx) and idx[-1].date() == now.date() and _session_open(now):
-        return {k: v.iloc[:-1] for k, v in d.items()}
-    return d
+    # futures open in the evening with a bar dated tomorrow
+    n = sum(1 for x in idx[-3:] if x.date() > now.date() or (x.date() == now.date() and _session_open(now)))
+    return {k: v.iloc[:-n] for k, v in d.items()} if n else d
 
 
 def is_crypto(ticker):

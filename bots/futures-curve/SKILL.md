@@ -7,7 +7,7 @@ description: Shows the price of each delivery month for oil, gas, metals, grains
 
 ## What it pulls
 
-Single futures contracts from Yahoo Finance through [yfinance](https://github.com/ranaroussi/yfinance), for example `CLG27.NYM`, for the next 14 months. Free, no key, delayed.
+Single futures contracts from Yahoo Finance through [yfinance](https://github.com/ranaroussi/yfinance), for example `CLG27.NYM`, for the next 14 months. Free, no key. Only closes of finished sessions are used, all of one day: while the market is open, near months show live prices and far months older ones.
 
 ## Run
 
@@ -18,12 +18,13 @@ python bots/futures-curve/bot.py
 python bots/futures-curve/bot.py --roots CL,NG,GC --detail CL
 ```
 
-Writes `bots/out/futures-curve_<date>.csv`, and adds the day to `bots/out/futures-curve_history.csv`. No free source keeps old curves, so a daily run builds a history worth having.
+Writes `bots/out/futures-curve_<date>.csv`, and adds the day to `bots/out/futures-curve_prices_history.csv`, one line per contract. No free source keeps old curves, so a daily run builds a history worth having.
 
 ## Read the report
 
 - **roll_year_pct**: what a long position earns (+) or loses (-) a year if the curve stays as it is, measured about a year out. A short position has the opposite sign.
 - **roll_next_pct**: the same for the next delivery month alone. It jumps with seasons, so prefer the year.
+- **Large steps**: neighbouring months more than 10% apart are named. Winter gas does that, and so does a wrong Yahoo price.
 - **shape**: backwardation pays a long position, contango costs it. Gold is nearly always in contango by about the interest rate.
 
 ## Schedule

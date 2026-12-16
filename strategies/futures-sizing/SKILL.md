@@ -30,4 +30,4 @@ python strategies/futures-sizing/strategy.py --account 50000 --from-strategy com
 - It prints `VERDICT futures-sizing: NOT A STRATEGY`. It sizes a trade, it does not say whether to take it.
 - A gap through the stop loses more than planned. In futures the loss can be larger than the account.
 - Margin is not shown: the broker sets it and changes it. Low margin is not a reason for a bigger size.
-- Contract sizes are from December 2026 pages. Check the exchange before trading. Prices are Yahoo's front month, delayed.
+- Contract sizes are from December 2026 pages. Check the exchange before trading. Prices are the last finished close of Yahoo's front month. When Yahoo switches to the next contract the gap counts as movement, so N is a little too high for about 20 days.
