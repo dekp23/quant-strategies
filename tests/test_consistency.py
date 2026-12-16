@@ -1,4 +1,5 @@
 """The documents must match the code: names, counts, flags and file paths."""
+import functools
 import json
 import re
 import subprocess
@@ -37,13 +38,36 @@ def test_frontmatter(p):
 @pytest.mark.parametrize("p", [p for p in SKILLS if "skills" not in p.parts[-3]], ids=[p.parent.name for p in SKILLS if "skills" not in p.parts[-3]])
 def test_flags_in_the_skill_exist_and_commands_point_to_files(p):
     s = p.read_text(encoding="utf-8")
-    script = next(p.parent / n for n in ("strategy.py", "run.py", "bot.py") if (p.parent / n).exists())
-    helptext = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, check=True).stdout
-    for flag in set(re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", s)):
-        assert flag in helptext, flag
+    own = next(p.parent / n for n in ("strategy.py", "run.py", "bot.py") if (p.parent / n).exists())
+    other = {ln: ROOT / m.group(1) for ln in s.splitlines() if (m := re.match(r"python (\S+\.py)", ln))}
+    for line in s.splitlines():             # a command is checked against its own script, the text against this skill's
+        for flag in re.findall(r"(?<![\w-])(--[a-z][a-z-]+)", line):
+            assert flag in helptext(other.get(line, own)), flag
     assert "${CLAUDE_PLUGIN_ROOT}" in s
     for path in re.findall(r"^python (\S+\.py)", s, re.M):
         assert (ROOT / path).is_file(), path
+
+
+@functools.lru_cache(None)
+def helptext(script):
+    ask = lambda *a: subprocess.run([sys.executable, str(script), *a, "--help"], capture_output=True, text=True, check=True).stdout
+    top = ask()
+    subs = re.search(r"\{([a-z,]+)\} \.\.\.", top)
+    return top + "".join(ask(c) for c in (subs.group(1).split(",") if subs else []))
+
+
+def test_counts():
+    n = {k: len(list(ROOT.glob(f"{k}/*/SKILL.md"))) for k in ("skills", "strategies", "bots")}
+    tools = ("futures-sizing", "idea-lab", "paper-book", "paper-journal")
+    strategies = n["strategies"] - len(tools)
+    for text in (README, AGENTS, (ROOT / ".claude-plugin/marketplace.json").read_text()):
+        assert f"{strategies} " in text and f"{n['bots']} " in text
+        for k in re.findall(r"(\d+) (?:data )?bots", text):
+            assert int(k) == n["bots"]
+        for k in re.findall(r"(\d+) (?:published )?strateg(?:y|ies)", text):
+            assert int(k) == strategies
+    for p in SKILLS:
+        assert p.parent.relative_to(ROOT).as_posix() + "/SKILL.md" in README or p.parts[-3] == "skills"
 
 
 def test_links_in_the_readme_exist():

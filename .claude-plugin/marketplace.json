@@ -4,13 +4,13 @@
     "name": "dekp23"
   },
   "metadata": {
-    "description": "Paper-trading research desk: 14 published strategies with costs and a post-publication pass test, 10 data bots on public feeds, a paper-book builder and 10 desk guides for outside tools. A corrected fork of Carm1ne6/quant-strategies.",
-    "version": "3.0.0"
+    "description": "Paper-trading research desk: 16 published strategies with costs and a post-publication pass test, a lab for your own ideas with locked years, futures contract sizing, a paper journal with loss limits, 13 data bots on public feeds and 10 desk guides for outside tools. A corrected fork of Carm1ne6/quant-strategies.",
+    "version": "3.1.0"
   },
   "plugins": [
     {
       "name": "quant-strategies",
-      "description": "35 skills: 14 strategies (aqr-tsmom, bridgewater-all-weather, turtle-trading and more), paper-book, 10 data bots (sec-13f-tracker, cftc-hedge-fund-positioning and more) and 10 desk guides (instructions for outside tools, no code in this repo).",
+      "description": "43 skills: 16 strategies (aqr-tsmom, crypto-trend, commodity-momentum and more), 4 tools (idea-lab to test your own idea, futures-sizing, paper-book, paper-journal), 13 data bots (futures-curve, sec-13f-tracker and more) and 10 desk guides (instructions for outside tools, no code in this repo).",
       "source": "./",
       "strict": false,
       "skills": [
@@ -33,16 +33,24 @@
         "./strategies/avellaneda-lee-stat-arb",
         "./strategies/bollerslev-variance-risk-premium",
         "./strategies/bridgewater-all-weather",
+        "./strategies/commodity-momentum",
+        "./strategies/crypto-trend",
         "./strategies/fama-french-factors",
+        "./strategies/futures-sizing",
+        "./strategies/idea-lab",
         "./strategies/pairs-trading-gatev",
         "./strategies/paper-book",
+        "./strategies/paper-journal",
         "./strategies/thorp-kelly-sizing",
         "./strategies/turtle-trading",
         "./strategies/worldquant-101-alphas",
+        "./bots/cftc-commodity-positioning",
         "./bots/cftc-hedge-fund-positioning",
+        "./bots/crypto-carry-monitor",
         "./bots/crypto-funding-oi",
         "./bots/earnings-calendar-drift",
         "./bots/factor-monitor",
+        "./bots/futures-curve",
         "./bots/insider-buys",
         "./bots/macro-regime",
         "./bots/options-positioning",

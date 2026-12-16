@@ -41,7 +41,7 @@ def metrics(ret, turnover=None, ppy=252, rf=None):
     )
 
 
-def run_weights(rets, targets, cost_bps=5.0, lag=1):
+def run_weights(rets, targets, cost_bps=5.0, lag=1, ppy=252):
     """Rebalance to `targets` (rows = decision dates, columns = assets) and let weights drift between dates.
 
     Returns (net daily return Series, traded notional per year as a multiple of capital, buys plus sells).
@@ -72,10 +72,10 @@ def run_weights(rets, targets, cost_bps=5.0, lag=1):
                 w = w * (1 + r) / (1 + pr)
     first = min(reb) if reb else 0
     ser = pd.Series(out, index=idx).iloc[first:]
-    return ser, traded / max(len(ser) / 252, 1e-9)
+    return ser, traded / max(len(ser) / ppy, 1e-9)
 
 
-def run_daily(rets, W, cost_bps=5.0, lag=1):
+def run_daily(rets, W, cost_bps=5.0, lag=1, ppy=252):
     """Daily target weights W (same index as rets), decided at the close of d and traded `lag` days later."""
     rets = rets.fillna(0.0)
     W = W.reindex(index=rets.index, columns=rets.columns).fillna(0.0).shift(lag, fill_value=0.0)
@@ -87,7 +87,7 @@ def run_daily(rets, W, cost_bps=5.0, lag=1):
     if active.any():
         net = net.loc[active.idxmax():]
         trade = trade.loc[net.index]
-    return net, trade.sum() / max(len(net) / 252, 1e-9)
+    return net, trade.sum() / max(len(net) / ppy, 1e-9)
 
 
 def show(results, notes=None, rf=None, funded=()):
@@ -110,20 +110,20 @@ def show(results, notes=None, rf=None, funded=()):
 
 # ---------------------------------------------------------------- the holdout test
 
-def holdout_stats(ret, published, rf=None, bench=None):
-    """Years after the source was published. Returns dict(years, sharpe, t, what).
+def holdout_stats(ret, published, rf=None, bench=None, ppy=252, start=None):
+    """Years after the source was published, or from `start` on. Returns dict(years, sharpe, t, what).
 
     Without `bench`, t tests the mean excess return. With `bench` (a long-only strategy), t tests the alpha of a
     regression on the benchmark's excess return, so a rising market alone cannot pass a strategy.
     """
     r = pd.Series(ret).dropna()
-    r = r[r.index >= pd.Timestamp(year=published + 1, month=1, day=1)]
+    r = r[r.index >= (pd.Timestamp(start) if start is not None else pd.Timestamp(year=published + 1, month=1, day=1))]
     years = (r.index[-1] - r.index[0]).days / 365.25 if len(r) else 0.0
     if len(r) < 60 or r.std() == 0:
         return dict(years=years, sharpe=np.nan, t=np.nan, what="mean excess return", start=None, end=None)
     cash = 0.0 if rf is None else rf.reindex(r.index).fillna(0.0)
     y = r - cash
-    out = dict(years=years, sharpe=float(y.mean() / y.std() * np.sqrt(252)), start=str(r.index[0].date()), end=str(r.index[-1].date()))
+    out = dict(years=years, sharpe=float(y.mean() / y.std() * np.sqrt(ppy)), start=str(r.index[0].date()), end=str(r.index[-1].date()))
     if bench is None:
         out.update(t=float(y.mean() / y.std() * np.sqrt(len(y))), what="mean excess return")
         return out
@@ -136,18 +136,29 @@ def holdout_stats(ret, published, rf=None, bench=None):
     return out
 
 
-def verdict(slug, ret, published, rf=None, bench=None, label=None):
-    """Print and save the pass test: PASS, KILL or INSUFFICIENT on the years after publication, net of costs."""
-    s = holdout_stats(ret, published, rf, bench)
+def verdict(slug, ret, published, rf=None, bench=None, label=None, ppy=252, start=None, min_t=HOLDOUT_MIN_T):
+    """Print and save the pass test: PASS, KILL or INSUFFICIENT on the years after publication, net of costs.
+
+    start: test from this date instead (an idea of your own has no publication year). min_t: a higher bar when several
+    ideas have been tested.
+    """
+    s = holdout_stats(ret, published, rf, bench, ppy, start)
     if not np.isfinite(s["t"]) or s["years"] < HOLDOUT_MIN_YEARS:
         v = "INSUFFICIENT"
     else:
-        v = "PASS" if s["t"] >= HOLDOUT_MIN_T else "KILL"
-    s.update(slug=slug, label=label or slug, verdict=v, published=published, min_t=HOLDOUT_MIN_T, run_date=data.run_date())
-    print(f"\nVERDICT {s['label']}: {v}  years after publication ({published}): {s['start']}..{s['end']} ({s['years']:.1f} y), "
-          f"Sharpe {s['sharpe']:.2f}, t {s['t']:.2f} on {s['what']} (needs {HOLDOUT_MIN_T:g})")
+        v = "PASS" if s["t"] >= min_t else "KILL"
+    s.update(slug=slug, label=label or slug, verdict=v, published=published, min_t=min_t, run_date=data.run_date())
+    period = f"years after publication ({published})" if start is None else "locked years"
+    print(f"\nVERDICT {s['label']}: {v}  {period}: {s['start']}..{s['end']} ({s['years']:.1f} y), "
+          f"Sharpe {s['sharpe']:.2f}, t {s['t']:.2f} on {s['what']} (needs {min_t:.3g})")
     _write_verdict(slug, s)
     return v
+
+
+def stored_verdict(slug, v, t, why):
+    """Write today's copy of a verdict that was reached earlier and may not be tested again."""
+    print(f"VERDICT {slug}: {v}  {why}")
+    _write_verdict(slug, dict(slug=slug, label=slug, verdict=v, t=t, why=why, run_date=data.run_date()))
 
 
 def no_verdict(slug, why):

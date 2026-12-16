@@ -27,6 +27,16 @@ AQR = "https://www.aqr.com/-/media/AQR/Documents/Insights/Data-Sets/"
 UA = {"User-Agent": "Mozilla/5.0 (strategies research script)"}
 
 
+def home():
+    """Folder for files that must outlive one run (the research ledger, the paper journal).
+
+    An installed plugin is replaced on every update, so there they go to the user's home folder instead.
+    """
+    if _HOME == ROOT and {".claude", "plugins"} & set(ROOT.parts):
+        return Path.home() / ".quant-strategies"
+    return _HOME
+
+
 def run_date():
     """QS_RUN_DATE if set (a night run that crosses midnight keeps one date), else the local date."""
     return os.environ.get("QS_RUN_DATE") or date.today().isoformat()
@@ -66,6 +76,29 @@ def drop_open_session(d, now=None):
     if len(idx) and idx[-1].date() == now.date() and _session_open(now):
         return {k: v.iloc[:-1] for k, v in d.items()}
     return d
+
+
+def is_crypto(ticker):
+    return ticker.upper().endswith(("-USD", "-USDT"))
+
+
+def finish_days(d, now=None):
+    """Drop bars that are not finished. Crypto days end at midnight UTC, so today's crypto bar is never finished."""
+    if all(is_crypto(t) for t in d["close"].columns):
+        today = (now or pd.Timestamp.now(tz="UTC")).tz_convert("UTC").date()
+        keep = d["close"].index.date < today
+        return {k: v[keep] for k, v in d.items()}
+    return drop_open_session(d, now)
+
+
+def one_calendar(d):
+    """Mixing crypto with anything else: keep only the days the other markets traded, so Monday includes the weekend."""
+    c = d["close"]
+    other = [t for t in c.columns if not is_crypto(t)]
+    if not other or len(other) == len(c.columns):
+        return d
+    keep = c[other].notna().any(axis=1)
+    return {k: v[keep] for k, v in d.items()}
 
 
 def warn_gaps(asked, close, stale_days=5):
@@ -124,7 +157,7 @@ def prices(tickers, start, end=None, ohlcv=False):
         last_ok = d["close"].dropna(how="all").index
         d = {f: v.loc[last_ok] for f, v in d.items()}
         p.write_bytes(pickle.dumps(d))
-    d = drop_open_session(d)
+    d = one_calendar(finish_days(d))
     warn_gaps(tickers, d["close"])
     return d if ohlcv else d["close"]
 
@@ -195,7 +228,9 @@ def aqr_xlsx(file_name, sheet=None):
 def risk_free_daily(index):
     """Daily risk-free return on `index`: Ken French RF, forward-filled past its last date."""
     rf = ken_french("F-F_Research_Data_Factors_daily_CSV.zip")["RF"]
-    return rf.reindex(index.union(rf.index)).ffill().reindex(index).fillna(0.0)
+    out = rf.reindex(index.union(rf.index)).ffill().reindex(index).fillna(0.0)
+    # a calendar with weekends has 365 days a year, the library has 252
+    return out * (252 / 365) if (index.day_of_week >= 5).mean() > 0.2 else out
 
 
 def month_ends(index):

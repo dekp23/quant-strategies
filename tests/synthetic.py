@@ -12,6 +12,7 @@ from _lib import data  # noqa: E402
 
 END = "2026-12-15"
 IDX = pd.bdate_range("1993-01-29", END)
+DAILY = pd.date_range("2014-09-17", END)          # crypto trades every day
 
 
 def _rng(name):
@@ -20,7 +21,7 @@ def _rng(name):
 
 def series(t):
     """open, high, low, close, volume of a random walk with a common market factor. No strategy has an edge on it."""
-    n = len(IDX)
+    n = len(DAILY if data.is_crypto(t) else IDX)
     g, m = _rng(t), np.random.default_rng(1).standard_normal(n)
     r = 0.0002 + 0.009 * (0.3 + 1.2 * g.random()) * m + 0.01 * g.standard_normal(n)
     if t == "SPY":
@@ -37,9 +38,9 @@ def series(t):
 
 
 def prices(tickers, start, end=None, ohlcv=False):
-    s = {t: series(t) for t in sorted(set(tickers))}
-    d = {k: pd.DataFrame({t: v[i] for t, v in s.items()}, index=IDX).loc[start:]
-         for i, k in enumerate(("open", "high", "low", "close", "volume"))}
+    s = {t: pd.DataFrame(np.column_stack(series(t)), index=DAILY if data.is_crypto(t) else IDX) for t in sorted(set(tickers))}
+    d = {k: pd.DataFrame({t: v[i] for t, v in s.items()}).loc[start:] for i, k in enumerate(("open", "high", "low", "close", "volume"))}
+    d = data.one_calendar(d)
     return d if ohlcv else d["close"]
 
 
@@ -67,3 +68,4 @@ def install(mp, home, prices_fn=prices):
     mp.setattr(data, "ken_french", ken_french)
     mp.setattr(data, "fred", fred)
     mp.setattr(data, "OUT", Path(home))
+    mp.setattr(data, "_HOME", Path(home))

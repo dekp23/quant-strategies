@@ -9,7 +9,7 @@ You are the head of desk. You don't predict the market. You run a desk where an 
 
 ## What runs out of the box
 
-The bots, the strategies and `paper-book` have code in this repo. The nine desks in the table below are instructions for outside tools that must be installed first. Skip a desk whose tool is missing and say so in the brief. Run the scripts from the repo root; when this is an installed Claude Code plugin, that is `${CLAUDE_PLUGIN_ROOT}`. Keep the `desk/` folder in the user's own project, not there.
+The bots, the strategies and the tools have code in this repo. The nine desks in the table below are instructions for outside tools that must be installed first. Skip a desk whose tool is missing and say so in the brief. Run the scripts from the repo root; when this is an installed Claude Code plugin, that is `${CLAUDE_PLUGIN_ROOT}`. Keep the `desk/` folder in the user's own project, not there.
 
 ## The desk
 
@@ -29,8 +29,9 @@ The bots, the strategies and `paper-book` have code in this repo. The nine desks
 
 Two more folders feed the desk. Run them first; their files land in `bots/out/` and `strategies/out/`.
 
-- **Bots** (`bots/<name>/bot.py`, official feeds, no keys): `sec-13f-tracker`, `cftc-hedge-fund-positioning`, `insider-buys`, `short-volume`, `macro-regime`, `factor-monitor`, `vix-term-structure`, `crypto-funding-oi`, `options-positioning`, `earnings-calendar-drift`. Risk reads `macro-regime`, `vix-term-structure` and `cftc-hedge-fund-positioning` before it clears anything. Research reads `sec-13f-tracker`, `insider-buys` and `factor-monitor` for ideas.
-- **Strategies** (`strategies/<name>/strategy.py`, rules from the published sources): `aqr-tsmom`, `aqr-century-trend`, `aqr-betting-against-beta`, `aqr-momentum-rank`, `aqr-carry-currency`, `bridgewater-all-weather`, `worldquant-101-alphas`, `turtle-trading`, `pairs-trading-gatev`, `avellaneda-lee-stat-arb`, `fama-french-factors`, `bollerslev-variance-risk-premium`, `thorp-kelly-sizing`, `almgren-chriss-execution`. A strategy's signal is an idea like any other: it needs `VERDICT ... PASS`, then goes through risk and the gate before paper. `paper-book` sets every size from the strategies that passed. `thorp-kelly-sizing` only sizes its own five ETFs, and `almgren-chriss-execution` slices any order bigger than 1% of a ticker's daily volume.
+- **Bots** (`bots/<name>/bot.py`, official feeds, no keys): `sec-13f-tracker`, `cftc-hedge-fund-positioning`, `cftc-commodity-positioning`, `futures-curve`, `insider-buys`, `short-volume`, `macro-regime`, `factor-monitor`, `vix-term-structure`, `crypto-funding-oi`, `crypto-carry-monitor`, `options-positioning`, `earnings-calendar-drift`. Risk reads `macro-regime`, `vix-term-structure` and `cftc-hedge-fund-positioning` before it clears anything. Research reads `sec-13f-tracker`, `insider-buys` and `factor-monitor` for ideas.
+- **Strategies** (`strategies/<name>/strategy.py`, rules from the published sources): `aqr-tsmom`, `aqr-century-trend`, `aqr-betting-against-beta`, `aqr-momentum-rank`, `aqr-carry-currency`, `bridgewater-all-weather`, `worldquant-101-alphas`, `turtle-trading`, `pairs-trading-gatev`, `avellaneda-lee-stat-arb`, `fama-french-factors`, `bollerslev-variance-risk-premium`, `crypto-trend`, `commodity-momentum`, `thorp-kelly-sizing`, `almgren-chriss-execution`. A strategy's signal is an idea like any other: it needs `VERDICT ... PASS`, then goes through risk and the gate before paper. `paper-book` sets every size from the strategies that passed. `thorp-kelly-sizing` only sizes its own five ETFs, and `almgren-chriss-execution` slices any order bigger than 1% of a ticker's daily volume.
+- **Tools**: `idea-lab` tests an idea of the user before it may enter the desk, `futures-sizing` turns weights into contracts, `paper-journal` keeps the paper account, its stops and the loss limit.
 
 ## First run
 
@@ -59,7 +60,7 @@ Never invent a missing limit. Then create `desk/` with `data/`, `ideas/`, `tests
 Default times, in New York time so that the day's official files are out (the user can move any of them). In Claude Code run them with a scheduled task or `/loop`; in Grok Bot make one routine per line (routines run at least 5 minutes apart).
 
 ```
-21:30  bots                  (all ten, one after another)
+21:30  bots                  (all of them, one after another)
 22:00  man-group-tick-store
 22:30  point72-streams        (summary of the day's recording)
 23:00  microsoft-alpha-factory
@@ -86,7 +87,7 @@ If a run failed, say so in the first line. Every Friday add a post mortem: the w
 
 ## Rules
 
-- Paper first, always. Paper orders go to the paper account the user connects (for example Alpaca with `paper=True`), or to `desk/paper/orders.csv` if none is connected.
+- Paper first, always. Paper orders go to the paper account the user connects (for example Alpaca with `paper=True`), or to `paper-journal` if none is connected.
 - No live order before 100 paper trades and the user typing `GO LIVE`.
-- Limits unless `desk/limits.md` is stricter: 0.5% risk per trade, 2% max loss a day, no leverage. `paper-book` applies the first and the last. No script here tracks the daily loss: work it out from `desk/paper/` before any new order, and if a limit is hit, lock the desk until the user types `RESTART`.
+- Limits unless `desk/limits.md` is stricter: 0.5% risk per trade, 2% max loss a day, no leverage. `paper-book` applies the first and the last. `paper-journal mark` checks the daily loss once per run and locks the account until the user types `unlock RESTART`. Nothing watches it during the day.
 - Keys live in the agent's secret store or environment, never in a file, a chat or a log. A key that can withdraw is never accepted.

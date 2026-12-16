@@ -11,7 +11,7 @@ from _lib import bt, data
 
 WITH_VERDICT = ["aqr-tsmom", "aqr-century-trend", "aqr-betting-against-beta", "aqr-momentum-rank", "aqr-carry-currency",
                 "bridgewater-all-weather", "turtle-trading", "pairs-trading-gatev", "avellaneda-lee-stat-arb",
-                "fama-french-factors", "bollerslev-variance-risk-premium", "thorp-kelly-sizing"]
+                "fama-french-factors", "bollerslev-variance-risk-premium", "thorp-kelly-sizing", "crypto-trend", "commodity-momentum"]
 
 
 def run(script, slug, monkeypatch, tmp_path, *argv, prices_fn=synthetic.prices):
@@ -41,6 +41,8 @@ def cut_for(slug):
         first = synthetic.IDX[synthetic.IDX >= "2011-12-31"][0]
         k = synthetic.IDX.get_loc(first) + 126 * 26
         return synthetic.IDX[k + 30]        # late enough for some pairs to be open
+    if slug == "crypto-trend":
+        return pd.Timestamp("2025-10-06")   # the day after a Sunday
     return pd.Timestamp("2025-10-01")       # the last month-end decision is one day earlier
 
 

@@ -30,6 +30,7 @@ RUN_RETURN_CHARS = 12000
 SKILL_MAX = 20 * 1024
 READ_MAX = 20000
 WRITE_MAX = 400 * 1024
+TOOLS_LAST = ["futures-sizing", "idea-lab", "paper-book", "paper-journal"]      # they read what the strategies wrote
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "default")
 
 
@@ -253,7 +254,7 @@ class FakeModel:
         d = self.desk
         yield ("list_skills", {})
         yield ("read_skill", {"name": "head-of-desk"})
-        names = ["macro-regime", "aqr-tsmom"] if self.quick else sorted((n for n, v in d.items.items() if v["script"]), key=lambda n: (d.items[n]["kind"] != "bot", n == "paper-book", n))
+        names = ["macro-regime", "aqr-tsmom"] if self.quick else sorted((n for n, v in d.items.items() if v["script"]), key=lambda n: (d.items[n]["kind"] != "bot", TOOLS_LAST.index(n) if n in TOOLS_LAST else -1, n))
         if self.only:
             names = self.only
         memo = ["# Astra dry-run memo " + d.date, "", "Scripted run, no model. The tool outputs below are real.", ""]

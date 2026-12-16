@@ -99,11 +99,18 @@ The result does not hang on the strict settings. With no costs and no delay, onl
 
 This does not prove that the published strategies are dead. It says that these simplified versions, on 16 ETFs or 65 large stocks, show no reliable edge.
 
+## Version 3.1, December 2026: futures, commodities and crypto
+
+Added: `crypto-trend`, `commodity-momentum`, `idea-lab`, `futures-sizing`, `paper-journal`, `futures-curve`, `cftc-commodity-positioning`, `crypto-carry-monitor`. Shared code: a 365-day year for crypto, no unfinished crypto day, one calendar when crypto and stocks are mixed.
+
+The table above is from before this version. The new scripts were tested offline on synthetic data first; live results are listed here once they exist.
+
 ## Still open
 
 - **One live run.** It was on one day and one PC. The strategy numbers were not compared with an independent backtest, except that the momentum factor correlates 0.82 with Ken French's and the rebuilt Fama-French factors match the published ones.
 - **Survivorship bias.** The 65 stocks are today's large caps. Free data cannot fix this. It flatters all five stock strategies.
 - **The holdout is not pure.** The rules predate the test years, but the ETF lists, windows and defaults were chosen recently by people who knew the history.
 - **No borrow fees** on shorts, no taxes, flat costs per trade.
-- **No daily loss monitor.** The 2% limit is only a written rule.
+- **The daily loss limit is checked once per run**, by `paper-journal mark`, on closing prices. Nothing watches it during the day.
+- **`idea-lab` trusts its user.** Deleting the ledger, or testing the same market under another ticker, defeats the lock.
 - The desk guides were checked for consistency, not run.

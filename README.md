@@ -1,10 +1,10 @@
 # quant-strategies (corrected fork)
 
-A paper-trading research desk you can run from a terminal or through an AI agent: 14 published strategy rules with costs and a fixed pass test, 10 bots on public data, and a tool that builds a paper book from whatever passed.
+A paper-trading research desk you can run from a terminal or through an AI agent: 16 published strategy rules with costs and a fixed pass test, 13 bots on public data, a lab for testing your own ideas, and tools that size futures and keep a paper account.
 
 This is a fork of [Carm1ne6/quant-strategies](https://github.com/Carm1ne6/quant-strategies) (MIT). The original had claims that its code did not back up and several errors in the numbers. [AUDIT.md](AUDIT.md) lists what was wrong, what changed and what is still open.
 
-**It does not trade.** There is no broker connection, no order code and no live risk monitor. Nothing here is investment advice.
+**It does not trade.** There is no broker connection, no order code and nothing that watches the market during the day. Nothing here is investment advice.
 
 ## What to expect
 
@@ -59,10 +59,10 @@ Each prints a backtest table, a `VERDICT` line and today's positions. "Published
 | [fama-french-factors](strategies/fama-french-factors/SKILL.md) | Fama, French | 1993 | zero, on ETF pairs |
 | [bollerslev-variance-risk-premium](strategies/bollerslev-variance-risk-premium/SKILL.md) | Bollerslev, Tauchen, Zhou for the regression, this repo for the rule | 2009 | holding SPY |
 | [thorp-kelly-sizing](strategies/thorp-kelly-sizing/SKILL.md) | Thorp | 2006 | equal weight |
+| [commodity-momentum](strategies/commodity-momentum/SKILL.md) | Miffre, Rallis | 2007 | zero |
+| [crypto-trend](strategies/crypto-trend/SKILL.md) | Liu, Tsyvinski for the effect, this repo for the rule | 2021 | holding the coins |
 | [worldquant-101-alphas](strategies/worldquant-101-alphas/SKILL.md) | Kakushadze, 86 of 101 formulas | 2016 | a signal scan, no pass test |
 | [almgren-chriss-execution](strategies/almgren-chriss-execution/SKILL.md) | Almgren, Chriss | 2000 | an execution tool, no pass test |
-
-[paper-book](strategies/paper-book/SKILL.md) turns the strategies that passed into one unlevered book.
 
 Six of these come from fund firms (AQR and Bridgewater). The others are academic papers, the Turtle rules, Thorp, and formulas published with WorldQuant's permission.
 
@@ -74,7 +74,29 @@ PASS needs all of these:
 2. costs included, and each close-based signal traded at the next day's close
 3. a t-stat of 2 or more on the excess return, or on the alpha when the strategy is long-only
 
-With 13 tests, pure noise shows at least one PASS about one time in four. Treat a lone, narrow PASS as a reason to dig, not to trade.
+With 15 tests, pure noise shows at least one PASS about three times in ten. Treat a lone, narrow PASS as a reason to dig, not to trade.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| [idea-lab](strategies/idea-lab/SKILL.md) | Tests a rule of your own. The last years stay locked, every attempt is logged, and the final test runs once |
+| [futures-sizing](strategies/futures-sizing/SKILL.md) | How many futures contracts fit an account, and the smallest account for one contract |
+| [paper-book](strategies/paper-book/SKILL.md) | Turns the strategies that passed into one unlevered book |
+| [paper-journal](strategies/paper-journal/SKILL.md) | A paper account with stops, a loss limit and a benchmark |
+
+From an idea to a record that means something:
+
+```bash
+python strategies/idea-lab/strategy.py --name gold-trend --rule trend --universe GLD,SLV --why "funds rebalance slowly"
+python strategies/idea-lab/strategy.py --name gold-trend --open-holdout      # once, when you are done changing it
+python strategies/paper-journal/strategy.py init --capital 10000
+python strategies/paper-journal/strategy.py follow                           # after paper-book, then mark once a day
+```
+
+### Futures and commodities
+
+Free continuous futures prices such as `CL=F` jump when the contract rolls, so a backtest on them invents profits. Everything here tests on ETFs that hold real futures, shows the cost of rolling with `futures-curve`, and converts the result to contracts with `futures-sizing`.
 
 ## Bots
 
@@ -83,11 +105,14 @@ With 13 tests, pure noise shows at least one PASS about one time in four. Treat 
 | [sec-13f-tracker](bots/sec-13f-tracker/SKILL.md) | Changes in the long stock holdings of 11 funds | SEC EDGAR |
 | [insider-buys](bots/insider-buys/SKILL.md) | Open-market insider purchases | SEC Form 4 |
 | [cftc-hedge-fund-positioning](bots/cftc-hedge-fund-positioning/SKILL.md) | Leveraged funds in 8 futures markets | CFTC |
+| [cftc-commodity-positioning](bots/cftc-commodity-positioning/SKILL.md) | Managed money in 18 commodities | CFTC |
+| [futures-curve](bots/futures-curve/SKILL.md) | Contango, backwardation and the yearly cost of rolling | Yahoo Finance |
 | [macro-regime](bots/macro-regime/SKILL.md) | Yield curve, credit, Sahm rule, inflation, rates | FRED |
 | [vix-term-structure](bots/vix-term-structure/SKILL.md) | The VIX curve and its percentiles | Cboe |
 | [short-volume](bots/short-volume/SKILL.md) | Daily short volume against its average | FINRA |
 | [factor-monitor](bots/factor-monitor/SKILL.md) | Recent returns of the classic factors | Ken French, AQR |
 | [crypto-funding-oi](bots/crypto-funding-oi/SKILL.md) | Perpetual funding and open interest (Binance and Bybit do not serve the US) | Binance, Bybit or OKX |
+| [crypto-carry-monitor](bots/crypto-carry-monitor/SKILL.md) | What long coin, short perpetual has paid, against T-bills | Kraken Futures, FRED |
 | [options-positioning](bots/options-positioning/SKILL.md) | Put/call ratios, big strikes, skew | Yahoo Finance |
 | [earnings-calendar-drift](bots/earnings-calendar-drift/SKILL.md) | Next reports and the last reaction | Yahoo Finance |
 
