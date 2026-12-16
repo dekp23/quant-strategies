@@ -2,6 +2,7 @@
 
     python strategies/top-mix/strategy.py                        the test suite on 2022 to today
     python strategies/top-mix/strategy.py trial --capital 500    start the paper trial, later the same command checks it
+    python strategies/top-mix/strategy.py spy-bills              the plain alternative: SPY and T-bills in five splits since 2000
 
 The rule: at each month end take the 2 coins with the best last month and the 3 commodities with the best last 12
 months, weighted by inverse volatility. "Projected top performers" here means recent winners. Nobody can do better
@@ -29,10 +30,12 @@ ETFS = ["USO", "UGA", "UNG", "GLD", "SLV", "PPLT", "PALL", "CPER", "CORN", "SOYB
 PUBLISHED = 2021                            # commodity momentum 2007, crypto momentum 2021
 START = "2021-12-31"
 N_COINS, N_ETFS = 2, 3
+MIXED = "SPY + T-bills"
 M_COINS, M_ETFS = 1, 12
 MIN_T = 2.24                                # two versions are tested, so the 5% chance of luck is shared
 LANES = {"top picks": "the strongest 2 coins and 3 commodities", "top picks or cash": "the same, but the share of a falling pick stays in cash",
-         "hold everything": "all coins and commodities in the list", "SPY": "the US stock market", "T-bills": "no risk"}
+         "hold everything": "all coins and commodities in the list", "SPY": "the US stock market", "T-bills": "no risk",
+         "SPY + T-bills": "a fixed split, put back in place once a month"}
 
 
 def costs(cols, coin_bps, etf_bps):
@@ -236,15 +239,26 @@ def path():
 
 
 def latest(tickers):
-    """({ticker: newest price, also from a session that is still open}, share splits). A trial buys now, not at yesterday's close."""
+    """({ticker: newest price, also from a session that is still open}, share splits, dividends). A trial buys now, not at yesterday's close."""
     import yfinance as yf
     raw = yf.download(sorted(tickers), period="1y", auto_adjust=False, actions=True, progress=False, group_by="column", threads=True)
     c = raw["Close"].iloc[-8:].ffill().iloc[-1].dropna()
     miss = sorted(set(tickers) - set(c.index))
     if miss:
         sys.exit(f"no price for {', '.join(miss)}: nothing was changed")
-    splits = raw["Stock Splits"] if "Stock Splits" in raw.columns.get_level_values(0) else pd.DataFrame(index=raw.index)
-    return {k: float(x) for k, x in c.items()}, splits
+    part = lambda f: raw[f] if f in raw.columns.get_level_values(0) else pd.DataFrame(index=raw.index)
+    return {k: float(x) for k, x in c.items()}, part("Stock Splits"), part("Dividends")
+
+
+def apply_dividends(J, div):
+    """Pay every dividend after the last check into the cash of the accounts that held the fund."""
+    last = pd.Timestamp(J["marks"][-1]["date"])
+    for t in div.columns:
+        s = div[t].fillna(0.0)
+        d = float(s[s.index.tz_localize(None) > last].sum())
+        if d > 0:
+            for lane in J["lanes"].values():
+                lane["cash"] += lane["units"].get(t, 0.0) * d
 
 
 def apply_splits(J, splits):
@@ -291,22 +305,30 @@ def trial(a):
     if J is None or new_month:
         W = {k: w.iloc[0] for k, w in targets(px, px.index[-1:] if J is None else ends[-1:]).items()}
         held |= {t for w in W.values() for t in w[w > 0].index}
-    p, splits = latest(held | {"SPY"})
+    p, splits, div = latest(held | {"SPY"})
     if J is None:
-        J = dict(started=today, capital=a.capital, decided=str(px.index[-1].date()), marks=[], lanes={k: dict(cash=a.capital, units={}, fees=0.0) for k in LANES})
+        J = dict(started=today, capital=a.capital, decided=str(px.index[-1].date()), marks=[], lanes={k: dict(cash=a.capital, units={}, fees=0.0) for k in LANES if k != MIXED})
         rebalance(J["lanes"]["SPY"], {"SPY": 1.0}, p, cost)
         print(f"paper trial started: ${a.capital:,.0f} in each of {len(LANES)} accounts, no real money\nsaved in {f}\n")
     else:
         days = max((pd.Timestamp(today) - pd.Timestamp(J["marks"][-1]["date"])).days, 0)
         for lane in J["lanes"].values():
             lane["cash"] *= 1 + rate * days / 365
-        apply_splits(J, splits)
+        apply_splits(J, splits)             # first: Yahoo states past dividends per share of today
+        apply_dividends(J, div)
     if W is not None:
         for k, w in W.items():
             rebalance(J["lanes"][k], w, p, cost)
         if new_month:
             J["decided"] = str(ends[-1].date())
+            if MIXED in J["lanes"]:
+                rebalance(J["lanes"][MIXED], {"SPY": J["spy_share"]}, p, cost)
             print(f"new month: traded on the ranking of {J['decided']}\n")
+    if MIXED not in J["lanes"]:             # also added to a trial that began before this account existed
+        J["spy_share"] = a.spy_share / 100
+        J["lanes"][MIXED] = dict(cash=J["capital"], units={}, fees=0.0, started=today)
+        rebalance(J["lanes"][MIXED], {"SPY": J["spy_share"]}, p, cost)
+        print(f"new paper account: {a.spy_share:g}% SPY, {100 - a.spy_share:g}% T-bills\n")
     J["marks"] = [m for m in J["marks"] if m["date"] != today] + [dict(date=today, **{k: round(value(lane, p), 4) for k, lane in J["lanes"].items()})]
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".tmp")
@@ -316,27 +338,55 @@ def trial(a):
     m = pd.DataFrame(J["marks"]).set_index("date")
     cap = J["capital"]
     print(pd.DataFrame([{"account": k, "value": f"${value(x, p):,.2f}", "result": f"{value(x, p) - cap:+,.2f}", "in %": f"{value(x, p) / cap - 1:+.1%}",
-                         "worst fall": f"{(m[k] / m[k].cummax().clip(lower=cap) - 1).min():.1%}", "fees": f"${x['fees']:.2f}", "what": LANES[k]} for k, x in J["lanes"].items()]).to_string(index=False))
-    for k in ("top picks", "top picks or cash"):
+                         "worst fall": f"{(m[k] / m[k].cummax().clip(lower=cap) - 1).min():.1%}", "fees": f"${x['fees']:.2f}", "since": x.get("started", J["started"]), "what": LANES[k]} for k, x in J["lanes"].items()]).to_string(index=False))
+    for k in ("top picks", "top picks or cash", MIXED):
         x = J["lanes"][k]
         parts = [f"{t} ${u * p[t]:,.2f} ({u:.6g})" for t, u in sorted(x["units"].items(), key=lambda z: -z[1] * p[z[0]])]
         print(f"\n{k}: " + ", ".join(parts + [f"cash ${x['cash']:,.2f}"]))
     days = (pd.Timestamp(today) - pd.Timestamp(J["started"])).days
     print(f"\nday {days} of the trial, {len(m)} checks. Before about a year this shows luck, not skill, in both directions.")
-    print("No dividends (SPY), taxes or spreads are counted. The next trade is after the month ends: run this again then.")
+    print("Taxes and spreads are not counted. The next trade is after the month ends: run this again then.")
+
+
+# ---------------------------------------------------------------- the plain alternative
+
+def spy_bills(a):
+    """Fixed splits of SPY and T-bills, put back in place every month."""
+    spy = data.prices(["SPY"], "1999-12-01")
+    rf = data.risk_free_daily(spy.index)
+    ex = spy.pct_change(fill_method=None).sub(rf, axis=0)
+    dates = bt.rebalance_dates(spy.index, "1999-12-31")
+    rows = {}
+    for share in sorted({0.0, 25.0, 50.0, 75.0, 100.0, a.spy_share}):
+        r, _ = bt.run_weights(ex, pd.DataFrame({"SPY": share / 100}, index=dates), a.etf_bps, 1)
+        r = r + rf.reindex(r.index)
+        eq = (1 + r).cumprod()
+        full = r[r.index.year < r.index[-1].year]
+        by_year = (1 + full).groupby(full.index.year).prod() - 1
+        y = one_year(r)
+        rows[f"{share:g}% SPY"] = {"a year": f"{eq.iloc[-1] ** (252 / len(r)) - 1:.1%}", f"${a.capital:,.0f} became": f"${eq.iloc[-1] * a.capital:,.0f}",
+                                   "worst fall": f"{(eq / eq.cummax().clip(lower=1) - 1).min():.0%}", "worst year": f"{by_year.min():+.0%} ({by_year.idxmin()})",
+                                   "chance of a loss in a year": f"{(y < 1).mean():.0%}", "bad year (1 in 20)": f"${np.quantile(y, 0.05) * a.capital:,.0f}", "middle year": f"${np.median(y) * a.capital:,.0f}"}
+    print(f"SPY and T-bills, {r.index[0].date()} to {r.index[-1].date()}, dividends included, no taxes\n")
+    print(pd.DataFrame(rows).T.to_string())
+    print("\nMore SPY paid more and fell more. No row is the right one: it depends on the loss you can sit through and on when you need the money.")
+    print("No skill is claimed here, so there is no verdict. T-bills cannot lose to the stock market, but they can lose to inflation.")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", choices=["suite", "trial"], default="suite")
+    p.add_argument("command", nargs="?", choices=["suite", "trial", "spy-bills"], default="suite")
     p.add_argument("--capital", type=float, default=500.0, help="dollars (default %(default)s)")
     p.add_argument("--coin-bps", type=float, default=90.0, help="cost of a coin trade (default %(default)s: Coinbase Advanced, smallest accounts, December 2026)")
     p.add_argument("--etf-bps", type=float, default=10.0, help="cost of an ETF trade (default %(default)s)")
     p.add_argument("--random", type=int, default=2000, help="number of blind portfolios (default %(default)s)")
+    p.add_argument("--spy-share", type=float, default=50.0, help="percent of SPY in the SPY and T-bill account, fixed once the account exists (default %(default)s)")
     a = p.parse_args()
+    if not 0 <= a.spy_share <= 100:
+        sys.exit("--spy-share is a percentage from 0 to 100")
     if a.capital <= 0:
         sys.exit("--capital must be positive")
-    trial(a) if a.command == "trial" else suite(a)
+    {"suite": suite, "trial": trial, "spy-bills": spy_bills}[a.command](a)
 
 
 if __name__ == "__main__":

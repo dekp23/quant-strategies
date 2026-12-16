@@ -71,8 +71,8 @@ def test_trial(m, monkeypatch, tmp_path, capsys):
     synthetic.install(monkeypatch, tmp_path)
     last = synthetic.prices(m.COINS + m.ETFS + ["SPY"], "2026-01-01").iloc[-1]
     move, splits = {"x": 1.0}, pd.DataFrame(index=pd.DatetimeIndex([]))
-    box = dict(splits=splits)
-    monkeypatch.setattr(m, "latest", lambda t: ({k: float(last[k]) * move["x"] for k in t}, box["splits"]))
+    box = dict(splits=splits, div=splits)
+    monkeypatch.setattr(m, "latest", lambda t: ({k: float(last[k]) * move["x"] for k in t}, box["splits"], box["div"]))
     monkeypatch.setattr(sys, "argv", ["x", "trial", "--capital", "500"])
     f = tmp_path / "paper/top-mix.json"
 
@@ -91,13 +91,17 @@ def test_trial(m, monkeypatch, tmp_path, capsys):
     box["splits"] = pd.DataFrame({"SPY": [2.0]}, index=pd.to_datetime(["2026-12-18"]))
     assert go("2026-12-18")["lanes"]["SPY"]["units"]["SPY"] == pytest.approx(2 * K["lanes"]["SPY"]["units"]["SPY"])
     assert go("2026-12-19")["lanes"]["SPY"]["units"]["SPY"] == pytest.approx(2 * K["lanes"]["SPY"]["units"]["SPY"])
+    n, cash = (J := go("2026-12-20"))["lanes"]["SPY"]["units"]["SPY"], J["lanes"]["SPY"]["cash"]
+    box["div"] = pd.DataFrame({"SPY": [2.0]}, index=pd.to_datetime(["2026-12-21"]))
+    assert go("2026-12-21")["lanes"]["SPY"]["cash"] == pytest.approx(cash + 2 * n, abs=0.01)
+    assert go("2026-12-22")["lanes"]["SPY"]["cash"] == pytest.approx(cash + 2 * n, abs=0.02)     # paid once
     assert "no real money" in capsys.readouterr().out
 
 
 def test_trial_trades_once_after_a_month_end(m, monkeypatch, tmp_path, capsys):
     cut = {"end": "2026-11-20"}
     synthetic.install(monkeypatch, tmp_path, lambda t, start, end=None, ohlcv=False: synthetic.prices(t, start).loc[:cut["end"]])
-    monkeypatch.setattr(m, "latest", lambda t: ({k: float(synthetic.prices([k], "2026-01-01")[k].loc[:cut["end"]].iloc[-1]) for k in t}, pd.DataFrame(index=pd.DatetimeIndex([]))))
+    monkeypatch.setattr(m, "latest", lambda t: ({k: float(synthetic.prices([k], "2026-01-01")[k].loc[:cut["end"]].iloc[-1]) for k in t}, *[pd.DataFrame(index=pd.DatetimeIndex([]))] * 2))
     monkeypatch.setattr(sys, "argv", ["x", "trial"])
     for end, day in (("2026-11-20", "2026-11-21"), ("2026-12-02", "2026-12-03"), ("2026-12-03", "2026-12-04")):
         cut["end"] = end
@@ -106,3 +110,35 @@ def test_trial_trades_once_after_a_month_end(m, monkeypatch, tmp_path, capsys):
     assert capsys.readouterr().out.count("new month") == 1
     J = json.loads((tmp_path / "paper/top-mix.json").read_text())
     assert J["decided"] == "2026-11-30" and all(lane["cash"] > -1e-6 for lane in J["lanes"].values())
+
+
+def test_the_spy_and_bill_account_joins_a_running_trial(m, monkeypatch, tmp_path):
+    synthetic.install(monkeypatch, tmp_path)
+    last = synthetic.prices(m.COINS + m.ETFS + ["SPY"], "2026-01-01").iloc[-1]
+    none = pd.DataFrame(index=pd.DatetimeIndex([]))
+    monkeypatch.setattr(m, "latest", lambda t: ({k: float(last[k]) for k in t}, none, none))
+    monkeypatch.setattr(sys, "argv", ["x", "trial"])
+    f = tmp_path / "paper/top-mix.json"
+    m.main()
+    J = json.loads(f.read_text())
+    del J["lanes"][m.MIXED], J["spy_share"], J["marks"][0][m.MIXED]
+    f.write_text(json.dumps(J))
+    monkeypatch.setattr(sys, "argv", ["x", "trial", "--spy-share", "60"])
+    m.main()
+    K = json.loads(f.read_text())
+    x = K["lanes"][m.MIXED]
+    assert x["units"]["SPY"] * last["SPY"] == pytest.approx(300, abs=0.5) and x["cash"] == pytest.approx(200, abs=0.5)
+    assert K["lanes"]["top picks"] == J["lanes"]["top picks"]
+    monkeypatch.setattr(sys, "argv", ["x", "trial", "--spy-share", "90"])
+    m.main()
+    assert json.loads(f.read_text())["spy_share"] == 0.6      # fixed once it exists
+
+
+def test_splits_of_spy_and_bills(m, monkeypatch, tmp_path, capsys):
+    synthetic.install(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "argv", ["x", "spy-bills"])
+    m.main()
+    t = {ln.split("%")[0]: ln for ln in capsys.readouterr().out.splitlines() if "% SPY" in ln}
+    assert list(t) == ["0", "25", "50", "75", "100"] and " 0%" in t["0"]
+    fall = [int(ln.split("$")[1].split()[1].strip("%")) for ln in t.values()]
+    assert fall == sorted(fall, reverse=True)                # more SPY, deeper falls

@@ -12,6 +12,10 @@ echo Running, this takes about a minute...
 ".venv\Scripts\python.exe" strategies\top-mix\strategy.py > out\top-mix_suite.txt 2>&1
 type out\top-mix_suite.txt
 echo.
+echo ---------------- SPY and T-bills ----------------
+".venv\Scripts\python.exe" strategies\top-mix\strategy.py spy-bills --capital 500 > out\top-mix_spy-bills.txt 2>&1
+type out\top-mix_spy-bills.txt
+echo.
 echo ---------------- paper trial ----------------
 ".venv\Scripts\python.exe" strategies\top-mix\strategy.py trial --capital 500 > out\top-mix_trial.txt 2>&1
 type out\top-mix_trial.txt

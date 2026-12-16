@@ -1,6 +1,6 @@
 ---
 name: top-mix
-description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of five accounts side by side. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", or "how is my $500 trial doing".
+description: Puts a small account, $500 by default, in the strongest coins and commodities, with a full test suite (blind-pick test, costs, delay, one-year range) and a paper trial of six accounts side by side, one of them a plain SPY and T-bill mix. Use when the user asks to "put $500 in crypto and commodities", "test a mix of top performers", "which coins and commodities are strongest", "SPY and T-bill mix", or "how is my $500 trial doing".
 ---
 
 # top-mix
@@ -20,6 +20,7 @@ cd "${CLAUDE_PLUGIN_ROOT}"   # only when installed as a Claude Code plugin; in a
 python -m pip install -r strategies/requirements.txt
 python strategies/top-mix/strategy.py
 python strategies/top-mix/strategy.py trial --capital 500
+python strategies/top-mix/strategy.py spy-bills --spy-share 60
 ```
 
 On Windows, double-click `top_mix.cmd`: it runs the suite and starts or checks the trial.
@@ -28,9 +29,13 @@ On Windows, double-click `top_mix.cmd`: it runs the suite and starts or checks t
 
 It prints, for 2022 to today: the result of each start year, 2,000 portfolios with blind picks, seven checks, the spread of one-year outcomes, and today's picks in dollars.
 
+## SPY and T-bills
+
+`spy-bills` shows five splits since 2000 with their worst falls. It is the plain alternative to beat. Show the table, do not choose the split for the user.
+
 ## The paper trial
 
-`trial` starts five paper accounts with the same capital: top picks, top picks or cash, everything in the list, SPY, and T-bills. The same command later checks them, and trades once after each month end. Prices are the newest on Yahoo. It cannot be restarted.
+`trial` starts six paper accounts with the same capital: top picks, top picks or cash, everything in the list, SPY, T-bills, and a fixed split of SPY and T-bills (`--spy-share`, 50 by default, fixed once the account exists). The same command later checks them, and trades once after each month end. Prices are the newest on Yahoo. It cannot be restarted.
 
 ## Pass test
 
@@ -47,7 +52,7 @@ Two `VERDICT` lines, `top-mix` and `top-mix-cash`. Years after 2021 only, net of
 - The coins are the ten largest on 1 January 2022 without stablecoins, Terra included. That keeps the test honest. It also means that newer coins are not in the trial.
 - Five years of history, with one crypto crash and one recovery, are few.
 - Coins cost 0.9% per trade by default, the entry rate at Coinbase Advanced in December 2026. Change `--coin-bps` to the real one.
-- Small amounts need fractional ETF shares. Dividends, taxes and spreads are not counted in the trial.
+- Small amounts need fractional ETF shares. Taxes and spreads are not counted in the trial.
 - The trial file is `paper/top-mix.json` in `QS_HOME`, else in `strategies/`, else in `~/.quant-strategies` for an installed plugin. In a chat on claude.ai or in the app the workspace is temporary: run the trial on one computer.
 
 ## Source
