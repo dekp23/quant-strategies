@@ -149,6 +149,15 @@ def test_almgren_chriss_schedule(script):
     assert np.interp(1 / kappa, np.linspace(0, 50, 5001), x) == pytest.approx(1000 / np.e, rel=0.02)
 
 
+def test_carry_drops_a_currency_with_an_old_rate(script, monkeypatch):
+    m = script("strategies/aqr-carry-currency/strategy.py")
+    s = pd.Series([2.0, 2.5], index=pd.to_datetime(["2025-12-01", "2026-01-01"]))
+    monkeypatch.setattr(data, "fred", lambda sid: s)
+    r = m.rate_daily("X", pd.bdate_range("2026-01-01", "2026-12-15"))
+    assert r["2026-02-27"] == pytest.approx(0.02) and r["2026-03-02"] == pytest.approx(0.025)
+    assert r["2026-06-15"] == pytest.approx(0.025) and np.isnan(r["2026-12-15"])
+
+
 def test_kelly(script):
     assert script("strategies/thorp-kelly-sizing/strategy.py").kelly_discrete(0.55, 1.0)[0] == pytest.approx(0.10)
 

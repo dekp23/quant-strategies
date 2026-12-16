@@ -24,7 +24,7 @@ Only currency carry is run: commodity and bond carry need futures term structure
 
 ## Data
 
-yfinance spot rates for nine currencies against USD; FRED 3-month interbank rates (IR3TIB01xxM156N). Some FRED series lag by months; the script prints the last observation per currency and carries it forward.
+yfinance spot rates for nine currencies against USD; FRED 3-month interbank rates (IR3TIB01xxM156N). Some FRED series lag by months: in December 2026 the euro and sterling series still ended in January. The script prints the last observation per currency and drops a currency whose rate is about three months overdue.
 
 ## Run
 

@@ -26,10 +26,11 @@ Writes `bots/out/sec-13f-tracker_<date>.csv`. SEC asks for a contact in the User
 ## Read the report
 
 - **Top by value**: the biggest long stock positions and how many shares changed since last quarter.
-- **New positions / Full exits**: CUSIP in this quarter and not the last, or the reverse. A renamed share class can show up as one exit plus one new line.
+- **New positions / Full exits**: CUSIP in this quarter and not the last, or the reverse.
 - **Biggest adds / cuts**: share change times the quarter-end price, in dollars (`est_traded`). `shares_chg` is the percent change in shares.
 - **Consensus**: how many of the funds added (or cut) the same stock by more than $1M. `funds` is the count, `first_funds` names a few.
-- **Splits**: filings are not split adjusted. When the share count and the price moved by the same round ratio in opposite directions, the bot adjusts last quarter's shares and names the stock. This is a guess from the data, check big ones.
+- **Splits**: filings are not split adjusted. The bot adjusts last quarter's shares when Yahoo's split calendar lists the split, or when a fund holds exactly the multiple, and the price fits. It names every stock it adjusted. If the calendar cannot be read it says so: then check big changes by hand.
+- **New identifiers**: when a company gets a new CUSIP (a merger, a move, a reverse split), every holder looks like a seller of the old one and a buyer of the new one. The bot joins the two when the name and the price match, and leaves them out when the price does not.
 - The consensus table only compares funds that have filed for the newest quarter. The others are named.
 - Amendments (13F-HR/A) are not read.
 - Values are in dollars. Filings before 2023-01-03 reported thousands, the bot multiplies them by 1000. Options rows (puts and calls) and bond principal rows are left out.

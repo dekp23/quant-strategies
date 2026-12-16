@@ -24,6 +24,7 @@ FX = {
     "SEK": ("USDSEK=X", True, "IR3TIB01SEM156N"),
 }
 USD_RATE = "IR3TIB01USM156N"
+MAX_STALE = 92           # days a rate may be carried forward after its next one was due
 
 
 def rate_daily(series_id, index):
@@ -31,7 +32,10 @@ def rate_daily(series_id, index):
     # FRED stamps a monthly average on the first of its month and publishes it weeks later:
     # treat it as known only at the end of the following month
     s.index = s.index + pd.offsets.MonthEnd(0) + pd.offsets.MonthEnd(1)
-    return s.reindex(index.union(s.index)).ffill().reindex(index) / 100.0
+    full = index.union(s.index)
+    out = s.reindex(full).ffill()
+    known = pd.Series(s.index, index=s.index).reindex(full).ffill()
+    return out.where((full - pd.DatetimeIndex(known)).days <= 31 + MAX_STALE).reindex(index) / 100.0
 
 
 def carry_weights(carry_row):
@@ -68,10 +72,16 @@ def main():
     bt.show({"FX carry, rank-weighted": (ret, to), "equal-weight long foreign (spot)": (ew, None)},
             ["rates are monthly FRED 3-month interbank series; last observation by currency: "
              + ", ".join(f"{k} {v}" for k, v in last_obs.items()),
-             "a stale rate is carried forward until FRED publishes the next month; each month is used one month late, as in real life"])
+             "each month's rate is used one month late, as in real life; a currency is dropped once its rate is about three months overdue"])
     bt.verdict(SLUG, ret, PUBLISHED)
     d = spot.index[-1]
+    old = [k for k in diff.columns if pd.isna(diff.loc[d, k])]
+    if old:
+        print(f"\nWARNING no current interest rate, not traded today: {', '.join(old)}")
     w = carry_weights(diff.loc[d])
+    if w is None:
+        print("too few currencies with a current rate: no positions today")
+        return
     pos = pd.DataFrame({"weight": w, "carry_pct": diff.loc[d].reindex(w.index) * 100}).sort_values("weight")
     print(f"\npositions as of {d.date()} (long/short the currency against USD)")
     print(pos.round(4).to_string())

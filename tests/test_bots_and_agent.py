@@ -14,17 +14,47 @@ def hold(**kw):
     return pd.DataFrame([dict(cusip=c, name=c, value=v, shares=s) for c, (v, s) in kw.items()])
 
 
-def test_13f_split_is_not_a_purchase(script):
-    m = script("bots/sec-13f-tracker/bot.py").compare(hold(NV=(1.1e8, 1.05e6), BUY=(9e7, 9e5), CUT=(5e6, 5e4)),
-                                                     hold(NV=(1.0e8, 1.00e5), BUY=(3e7, 3e5), CUT=(5e7, 5e5))).set_index("cusip")
-    assert m.split.to_dict() == {"NV": 10.0, "BUY": 1.0, "CUT": 1.0}
-    assert m.chg_pct["NV"] == pytest.approx(5)
-    assert m.chg_pct["BUY"] == pytest.approx(200)
+def two_quarters():
+    """Three funds. prices: SPLT 100 -> 27 (4-for-1), DROP 100 -> 60 (a fall funds bought), OLD became NEWID, REV 1 -> 15."""
+    now = [hold(SPLT=(27 * q, q), DROP=(60 * d, d), NEWID=(52 * n, n), REV2=(15 * 50, 50), SAME=(1000, 100))
+           for q, d, n in ((5200, 2100, 300), (3600, 1950, 450), (9000, 2300, 200))]
+    before = [hold(SPLT=(100 * 1000, 1000), DROP=(100 * 1000, 1000), OLDID=(50 * 300, 300), REV1=(1000, 1000), SAME=(1000, 100)) for _ in range(3)]
+    names = dict(SPLT="CROWDSTRIKE HLDGS INC", DROP="CORNING INC", NEWID="EXXONMOBIL HOLDINGS CORP", OLDID="EXXON MOBIL CORP",
+                 REV1="ALIGHT INC", REV2="ALIGHT INC", SAME="SAME CO")
+    for d in now + before:
+        d["name"] = d.cusip.map(names)
+    return {f"F{i}": (c, p) for i, (c, p) in enumerate(zip(now, before))}
 
 
-@pytest.mark.parametrize("q,px,want", [(2.0, 0.625, 2), (2.2, 0.45, 2), (0.05, 22.0, 0.05), (1.5, 0.7, 1), (4.0, 0.95, 1), (3.1, 0.30, 3)])
-def test_split_factor(script, q, px, want):
-    assert script("bots/sec-13f-tracker/bot.py").split_factor(100 * q, 100, 100 * q * 50 * px, 100 * 50) == pytest.approx(want)
+def test_13f_split_needs_evidence(script):
+    m = script("bots/sec-13f-tracker/bot.py")
+    pairs = two_quarters()
+    factor, moved, unclear = m.corporate_actions(pairs, None)
+    assert factor == {} and moved == {"OLDID": "NEWID"} and unclear == ["ALIGHT INC"]
+    cal = [("CROWDSTRIKE", 4.0), ("ALIGHT", 1 / 20), ("CORNINGWARE", 2.0), ("KLA", 10.0)]
+    factor, moved, unclear = m.corporate_actions(pairs, cal)
+    assert factor == {"SPLT": 4.0, "REV2": 1 / 20} and moved == {"OLDID": "NEWID", "REV1": "REV2"} and unclear == []
+    r = m.compare(*pairs["F0"], factor, moved).set_index("cusip")
+    assert r.chg_pct["SPLT"] == pytest.approx(30) and r.chg_pct["DROP"] == pytest.approx(110)
+    assert r.kind["NEWID"] == "hold" and r.trade["NEWID"] == 0 and "OLDID" not in r.index
+    assert r.trade["REV2"] == pytest.approx(0)
+
+
+def test_13f_exact_multiple_is_evidence(script):
+    m = script("bots/sec-13f-tracker/bot.py")
+    pairs = {"A": (hold(E=(33 * 3000, 3000)), hold(E=(100 * 1000, 1000))), "B": (hold(E=(33 * 700, 700)), hold(E=(100 * 900, 900)))}
+    assert m.corporate_actions(pairs, None)[0] == {"E": 3.0}
+    same_price = {"A": (hold(E=(100 * 3000, 3000)), hold(E=(100 * 1000, 1000)))}
+    assert m.corporate_actions(same_price, None)[0] == {}
+
+
+@pytest.mark.parametrize("a,b,same", [
+    ("EXXON MOBIL CORP", "ExxonMobil Holdings Corp", True), ("GATES INDL CORP PLC", "Gates Industrial Corporation plc", True),
+    ("MONSTER BEVERAGE CORP NEW", "Monster Beverage Corporation", True), ("ELECTRONIC ARTS INC", "Electra Therapeutics", False),
+    ("KLA CORP", "Klaviyo, Inc.", False), ("COLUMBIA FINL INC", "Columbus Circle Cap", False)])
+def test_company_names(script, a, b, same):
+    m = script("bots/sec-13f-tracker/bot.py")
+    assert m.same_company(m.name_key(a), m.name_key(b)) is same
 
 
 def test_funding_interval(script):
@@ -122,6 +152,30 @@ def test_crypto_bot_annualises_with_the_real_period(script, monkeypatch, tmp_pat
     assert "8?" in capsys.readouterr().out
 
 
+def test_crypto_volume_of_okx_swaps(script):
+    m = script("bots/crypto-funding-oi/bot.py")
+    import ccxt
+    ex = ccxt.okx({"options": {"defaultType": "swap"}})
+    t = ex.parse_ticker({"instType": "SWAP", "instId": "BTC-USDT-SWAP", "last": "100000", "open24h": "99000", "volCcy24h": "5000", "vol24h": "500000", "ts": "1700000000000"})
+    assert t["quoteVolume"] is None or t["quoteVolume"] > 0
+    assert m.quote_volume(t) == pytest.approx(5e8)
+
+
+def test_insider_header_names_only_the_days_it_read(script, monkeypatch, tmp_path, capsys):
+    import _common
+    m = script("bots/insider-buys/bot.py")
+    monkeypatch.setattr(_common, "OUT_DIR", tmp_path)
+    monkeypatch.setenv("SEC_USER_AGENT", "Test me@test.org")
+    monkeypatch.setattr(m, "index_days", lambda n: [("20261215", "a"), ("20261214", "b")])
+    monkeypatch.setattr(m, "form4_list", lambda u: [u + str(i) for i in range(5)])
+    row = dict(date="2026-12-15", ticker="X", company="X", insider="I", role="Director", shares=1e4, price=10.0, dollars=1e5, filing="f")
+    monkeypatch.setattr(m, "parse_filing", lambda p: [row])
+    monkeypatch.setattr(sys, "argv", ["x", "--max-filings", "5"])
+    m.main()
+    out = capsys.readouterr().out
+    assert "filing days 20261215 to 20261215, 5 of 10 filings opened" in out and "only 0 opened" in out
+
+
 def test_13f_bot_end_to_end_on_a_fake_fund(script, monkeypatch, tmp_path, capsys):
     import _common
     m = script("bots/sec-13f-tracker/bot.py")
@@ -132,7 +186,8 @@ def test_13f_bot_end_to_end_on_a_fake_fund(script, monkeypatch, tmp_path, capsys
         filingDate=["2026-11-20", "2026-11-14", "2026-11-14", "2026-08-14"], reportDate=["2026-09-30", "2026-09-30", "2026-09-30", "2026-06-30"])))
     monkeypatch.setattr(m, "get_json", lambda *a, **k: subs)
     monkeypatch.setattr(m, "holdings", lambda cik, f: hold(NV=(1.1e8, 1.0e6)) if f["acc"] == "1" else hold(NV=(1.0e8, 1.0e5), OLD=(5e6, 10.0)))
+    monkeypatch.setattr(m, "split_calendar", lambda start, end: None)
     monkeypatch.setattr(sys, "argv", ["x", "--funds", "Citadel Advisors"])
     m.main()
     out = capsys.readouterr().out
-    assert "2026-09-30 vs 2026-06-30" in out and "likely stock split: NV (x10)" in out
+    assert "2026-09-30 vs 2026-06-30" in out and "stock splits: NV (x10)" in out and "calendar could not be read" in out

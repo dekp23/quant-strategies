@@ -18,10 +18,10 @@ CORE = ["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"]
 
 def connect(names):
     import ccxt
-    last = None
     for n in names:
         try:
-            ex = getattr(ccxt, n)({"timeout": 20000, "enableRateLimit": True})
+            # without defaultType, OKX and Bybit answer with spot tickers
+            ex = getattr(ccxt, n)({"timeout": 20000, "enableRateLimit": True, "options": {"defaultType": "swap"}})
             ex.session = session()  # trust the operating system certificate store
             ex.load_markets()
             tk = ex.fetch_tickers()
@@ -29,9 +29,17 @@ def connect(names):
                 raise RuntimeError("no BTC perp ticker")
             return n, ex, tk
         except Exception as e:
-            last = e
-            print(f"  {n} not usable here: {str(e)[:90]}")
-    raise RuntimeError(f"no exchange reachable: {last}")
+            why = "it does not serve your location" if any(x in str(e) for x in (" 451 ", " 403 ")) else " ".join(str(e).split())[:90]
+            print(f"  {n} not usable here: {why}")
+    sys.exit("no exchange is usable from here, so there is no crypto report")
+
+
+def quote_volume(t):
+    """24h volume in quote currency. ccxt leaves it empty for OKX swaps, where volCcy24h is the volume in coins."""
+    if t.get("quoteVolume"):
+        return float(t["quoteVolume"])
+    coins = (t.get("info") or {}).get("volCcy24h")
+    return float(coins) * float(t["last"]) if coins and t.get("last") else 0.0
 
 
 def interval_hours(f, default=8.0):
@@ -78,12 +86,12 @@ def main():
         m = ex.markets.get(s)
         if not m or not m.get("swap") or not m.get("linear") or m.get("quote") != "USDT" or not m.get("active", True):
             continue
-        if not t.get("quoteVolume") or not t.get("last"):
+        if not t.get("last") or quote_volume(t) <= 0:
             continue
         info = m.get("info") or {}
         if not a.include_tradfi and ("TRADIFI" in str(info.get("contractType", "")) or info.get("underlyingType") in ("EQUITY", "COMMODITY", "INDEX")):
             continue
-        perps.append((s, float(t["quoteVolume"])))
+        perps.append((s, quote_volume(t)))
     perps.sort(key=lambda x: -x[1])
     syms = list(dict.fromkeys([s for s in CORE if s in dict(perps)] + [s for s, _ in perps[: a.top]]))
     rows = []
@@ -97,10 +105,10 @@ def main():
         hours, known = interval_hours(f if f.get("interval") else iv.get(s))
         px = t.get("last")
         oi = fetch_oi(ex, s, px)
-        rows.append(dict(symbol=s.split("/")[0], price=px, chg_24h_pct=t.get("percentage"), volume_24h=t["quoteVolume"], funding_pct=None if rate is None else rate * 100,
+        rows.append(dict(symbol=s.split("/")[0], price=px, chg_24h_pct=t.get("percentage"), volume_24h=quote_volume(t), funding_pct=None if rate is None else rate * 100,
                          period_h=hours, period_known=known,
                          annualized_pct=None if rate is None else rate * 100 * 24 / hours * 365, open_interest=oi,
-                         oi_to_volume=oi / t["quoteVolume"] if oi == oi and t["quoteVolume"] else float("nan")))
+                         oi_to_volume=oi / quote_volume(t) if oi == oi else float("nan")))
     r = pd.DataFrame(rows)
     head(f"Perpetual funding and open interest on {name}")
     v = r.copy()

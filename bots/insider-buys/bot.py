@@ -100,7 +100,7 @@ def parse_filing(path):
         if px <= 0 or sh <= 0:
             continue
         rows.append(dict(
-            date=g(tr, "transactionDate/value")[:10], ticker=g(issuer, "issuerTradingSymbol"), company=g(issuer, "issuerName"),
+            date=g(tr, "transactionDate/value")[:10], ticker=g(issuer, "issuerTradingSymbol").split(":")[-1].strip().upper(), company=g(issuer, "issuerName"),
             insider=owners[0][0], role=owners[0][1][:24], shares=sh, price=px, dollars=sh * px,
             filing="https://www.sec.gov/Archives/" + path,
         ))
@@ -110,7 +110,7 @@ def parse_filing(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--days", type=int, default=2, help="how many EDGAR filing days to scan (default 2)")
-    ap.add_argument("--max-filings", type=int, default=700, help="cap on Form 4 filings opened this run, newest first (default 700, about 80 s on a cold cache)")
+    ap.add_argument("--max-filings", type=int, default=2500, help="cap on Form 4 filings opened this run, newest first (default 2500; two days are about 1,400, three minutes on a cold cache)")
     ap.add_argument("--min-dollars", type=float, default=25000, help="ignore buys smaller than this per trade line")
     ap.add_argument("--top", type=int, default=15)
     a = ap.parse_args()
@@ -118,14 +118,19 @@ def main():
     days = index_days(a.days)
     if not days:
         sys.exit("no EDGAR daily index found")
-    paths = []
+    paths, total, opened_days = [], 0, []
     for d, url in days:
         lst = form4_list(url)
-        print(f"{d}: {len(lst)} Form 4 filings")
-        paths += lst
-    if len(paths) > a.max_filings:
-        print(f"capping at {a.max_filings} of {len(paths)} filings (raise --max-filings, cached ones are free)")
-        paths = paths[: a.max_filings]
+        take = lst[: max(a.max_filings - len(paths), 0)]
+        print(f"{d}: {len(lst)} Form 4 filings" + ("" if len(take) == len(lst) else f", only {len(take)} opened"))
+        total += len(lst)
+        if take:
+            opened_days.append(d)
+        paths += take
+    if len(paths) < total:
+        print(f"capped at {a.max_filings} of {total} filings (raise --max-filings, cached ones are free)")
+    if not paths:
+        sys.exit("no Form 4 filings in the index")
     rows = []
     with ThreadPoolExecutor(6) as ex:
         for r in ex.map(parse_filing, paths):
@@ -136,7 +141,7 @@ def main():
         return
     df = pd.DataFrame(rows)
     df = df[df.dollars >= a.min_dollars].sort_values("dollars", ascending=False)
-    head(f"Open-market insider buys (Form 4 code P), filing days {days[-1][0]} to {days[0][0]}, {len(paths)} filings opened")
+    head(f"Open-market insider buys (Form 4 code P), filing days {opened_days[-1]} to {opened_days[0]}, {len(paths)} of {total} filings opened")
     v = df.head(a.top)[["date", "ticker", "company", "insider", "role", "shares", "price", "dollars"]].copy()
     v["company"] = v.company.str.slice(0, 26)
     v["insider"] = v.insider.str.slice(0, 22)

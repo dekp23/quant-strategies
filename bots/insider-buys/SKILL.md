@@ -19,7 +19,7 @@ python bots/insider-buys/bot.py
 python bots/insider-buys/bot.py --days 5 --max-filings 3000 --min-dollars 100000
 ```
 
-A cold run opens up to 700 filings in about 80 seconds. Filings are cached under `bots/.cache/`, so a daily run only downloads what is new. For a wider window run once with a high `--max-filings`, then daily. Writes `bots/out/insider-buys_<date>.csv`.
+A cold run opens about 1,400 filings (two days) in about three minutes. Filings are cached under `bots/.cache/`, so a daily run only downloads what is new. For a wider window run once with a high `--max-filings`, then daily. Writes `bots/out/insider-buys_<date>.csv`.
 
 ## Read the report
 

@@ -4,7 +4,9 @@
 Free, no API key. Set SEC_USER_AGENT="Your Name you@example.com" (SEC asks for a contact).
 """
 import argparse
+import io
 import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -13,7 +15,7 @@ import pandas as pd
 from lxml import etree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from _common import get_json, http_get, head, money, require_sec_contact, table, write_out  # noqa: E402
+from _common import get_json, http_get, head, money, require_sec_contact, table, write_out, yf_session  # noqa: E402
 
 # CIKs verified on SEC EDGAR (the bot re-checks the registered name on every run).
 FUNDS = {
@@ -65,7 +67,7 @@ def holdings(cik, filing):
     raw = sec_get(f"https://www.sec.gov/Archives/edgar/data/{cik}/{acc}/{xmls[0]}", binary=True)
     mult = 1 if filing["filed"] >= DOLLAR_RULE_DATE else 1000
     rows = []
-    for _, el in etree.iterparse(__import__("io").BytesIO(raw), tag="{*}infoTable"):
+    for _, el in etree.iterparse(io.BytesIO(raw), tag="{*}infoTable"):
         d = {}
         for c in el.iter():
             d[etree.QName(c).localname] = (c.text or "").strip()
@@ -82,31 +84,117 @@ def holdings(cik, filing):
     return df.groupby("cusip", as_index=False).agg(name=("name", "first"), value=("value", "sum"), shares=("shares", "sum"))
 
 
-SPLITS = [2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50]
-SPLIT_TOL = math.log(1.3)
+SPLITS = [1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50]
+FIT = math.log(1.6)        # price move allowed on top of a split or an identifier change
+GENERIC = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC", "HLDGS", "HLDG", "HOLDINGS", "HOLDING", "GROUP",
+           "GRP", "THE", "NEW", "DEL", "COM", "SA", "NV", "AG", "LP", "LLC", "CL", "A", "B", "S", "N", "V"}
+ABBREV = {"INDL": "INDUSTRIAL", "INDS": "INDUSTRIES", "PPTYS": "PROPERTIES", "TR": "TRUST", "TECHNOLOGIES": "TECH", "TECHNOLOGY": "TECH",
+          "PHARMACEUTICALS": "PHARMA", "PHARMACEUTICAL": "PHARMA", "FINL": "FINANCIAL", "INTL": "INTERNATIONAL", "SVCS": "SERVICES",
+          "COMMUNICATIONS": "COMM", "SYS": "SYSTEMS", "LABS": "LABORATORIES", "MTRS": "MOTORS", "RES": "RESOURCES"}
 
 
-def split_factor(shares, shares_p, value, value_p):
-    """n (or 1/n) if the share count moved like an n-for-1 (or 1-for-n) split and the price moved the other way, else 1."""
-    if min(shares, shares_p, value, value_p) <= 0:
-        return 1.0
-    q, px = math.log(shares / shares_p), math.log((value / shares) / (value_p / shares_p))
-    best, best_err = 1.0, None
+def name_key(name):
+    """Company name without spaces, punctuation and legal words: 'EXXON MOBIL CORP' and 'ExxonMobil Holdings' both give EXXONMOBIL."""
+    words = re.sub(r"[^A-Z0-9 ]", " ", str(name).upper().replace("'", "")).split()
+    return "".join(ABBREV.get(w, w) for w in words if w not in GENERIC)
+
+
+def same_company(a, b):
+    short, long_ = sorted((a, b), key=len)
+    return bool(short) and (short == long_ or (len(short) >= 8 and long_.startswith(short)))
+
+
+def split_calendar(start, end):
+    """[(name key, shares after / shares before)] of US-listed splits after `start` up to `end`, from Yahoo. None if it cannot be read."""
+    try:
+        import yfinance as yf
+        cal, out = yf.Calendars(session=yf_session()), []
+        for page in range(60):
+            df = cal.get_splits_calendar(start=start, end=end, limit=100, offset=100 * page)
+            if df is None or df.empty:
+                break
+            df = df.reset_index()
+            for _, r in df.iterrows():
+                row = {str(k).lower(): v for k, v in r.items()}
+                sym = str(row.get("symbol") or row.get("ticker") or "")
+                old, new = float(row["old share worth"]), float(row["share worth"])
+                if "." not in sym and old > 0 and new > 0 and old != new:
+                    out.append((name_key(row.get("company") or row.get("company name") or ""), new / old))
+            if len(df) < 100:
+                break
+        return out
+    except Exception as e:
+        print(f"  split calendar not available ({e.__class__.__name__}: {str(e)[:80]})")
+        return None
+
+
+def corporate_actions(pairs, calendar):
+    """Splits and identifier changes between two quarters, from all funds together.
+
+    pairs: {fund: (holdings now, holdings before)}. Returns (factor, moved, unclear): factor[cusip] = shares now per share
+    before; moved[old cusip] = new cusip; unclear = names whose identifier changed at a price that does not compare.
+
+    A split counts only with evidence: it is in the calendar, or a fund holds exactly the multiple; and the price must fit.
+    Share counts and prices alone cannot tell a 2-for-1 split from a stock that fell by a third while funds bought it.
+    """
+    m = pd.concat([c.merge(p, on="cusip", how="outer", suffixes=("", "_p")) for c, p in pairs.values()], ignore_index=True)
+    m["name"] = m["name"].fillna(m["name_p"])
+    m = m.fillna({"shares": 0.0, "shares_p": 0.0, "value": 0.0, "value_p": 0.0})
+    g = m.groupby("cusip").agg(name=("name", "first"), now=("shares", lambda x: int((x > 0).sum())), before=("shares_p", lambda x: int((x > 0).sum())))
+    px_now = (m.value / m.shares.where(m.shares > 0)).groupby(m.cusip).median()
+    px_before = (m.value_p / m.shares_p.where(m.shares_p > 0)).groupby(m.cusip).median()
+    g["key"] = g["name"].map(name_key)
+
+    def listed(key, px):
+        hits = [f for k, f in calendar or [] if same_company(k, key) and abs(math.log(px * f)) < FIT]
+        return min(hits, key=lambda f: abs(math.log(px * f))) if hits else None
+
+    factor, moved, unclear = {}, {}, []
+    both = m[(m.shares >= 100) & (m.shares_p >= 100)]
+    exact = {}
     for n in SPLITS:
         for f in (float(n), 1.0 / n):
-            a, b = q - math.log(f), px + math.log(f)     # what is left for trading, and for the quarter's price move
-            if abs(a) < SPLIT_TOL and abs(b) < SPLIT_TOL and (best_err is None or a * a + b * b < best_err):
-                best, best_err = f, a * a + b * b
-    return best
+            for c in both.cusip[(both.shares - both.shares_p * f).abs() < 1]:
+                exact.setdefault(c, []).append(f)
+    for c, px in (px_now / px_before).dropna().items():
+        if px <= 0:
+            continue
+        f = listed(g.key[c], px)
+        if f is None:
+            # 1.3: without a calendar entry the price has to fit more closely
+            hits = [x for x in exact.get(c, []) if abs(math.log(px * x)) < math.log(1.3) and abs(math.log(x)) > math.log(1.45)]
+            f = hits[0] if hits and abs(math.log(px)) > math.log(1.3) else None
+        if f:
+            factor[c] = f
+    # an identifier that every fund dropped, and one with the same name that every fund started with
+    gone, new = g[(g.now == 0) & (g.before > 0)], g[(g.before == 0) & (g.now > 0)]
+    g1, n1 = gone.groupby("key").filter(lambda x: len(x) == 1), new.groupby("key").filter(lambda x: len(x) == 1)
+    new_by_key = {k: c for c, k in n1.key.items() if len(k) >= 4}
+    for c, k in g1.key.items():
+        d = new_by_key.get(k)
+        if d is None or min(g.before[c], g.now[d]) < min(2, len(pairs)):
+            continue
+        px = px_now[d] / px_before[c]
+        f = listed(k, px)
+        if f is None and abs(math.log(px)) >= FIT:
+            unclear.append(g["name"][d])
+            continue
+        moved[c] = d
+        if f:
+            factor[d] = f
+    return factor, moved, unclear
 
 
-def compare(cur, prev):
+def compare(cur, prev, factor=None, moved=None):
+    if moved:
+        prev = prev.assign(cusip=prev["cusip"].replace(moved)).groupby("cusip", as_index=False).agg(
+            name=("name", "first"), value=("value", "sum"), shares=("shares", "sum"))
     m = cur.merge(prev, on="cusip", how="outer", suffixes=("", "_p"))
     m["name"] = m["name"].fillna(m["name_p"])
     for c in ("value", "shares", "value_p", "shares_p"):
         m[c] = m[c].fillna(0.0)
     # filings are not split adjusted: without this a 10-for-1 split reads as a 900% purchase
-    m["split"] = [split_factor(*x) for x in zip(m["shares"], m["shares_p"], m["value"], m["value_p"])]
+    m["split"] = m["cusip"].map(factor or {}).fillna(1.0)
     m["shares_p"] = m["shares_p"] * m["split"]
     px = m["value"] / m["shares"].where(m["shares"] > 0)
     px = px.fillna(m["value_p"] / m["shares_p"].where(m["shares_p"] > 0))
@@ -171,17 +259,24 @@ def main():
             print(f"  FAIL {lab:<17} CIK {cik}: {e}")
     if a.verify_only:
         return
-    results, flat = {}, []
+    results, flat, loaded = {}, [], {}
     for lab, (cik, fl) in plans.items():
         if len(fl) < 2:
             print(f"{lab}: fewer than two 13F-HR filings, skipped")
             continue
         try:
-            cur, prev = holdings(cik, fl[0]), holdings(cik, fl[1])
+            loaded[lab] = (holdings(cik, fl[0]), holdings(cik, fl[1]), fl)
         except Exception as e:
             print(f"{lab}: could not load holdings: {e}")
-            continue
-        m = compare(cur, prev)
+    if not loaded:
+        sys.exit("no fund could be processed")
+    latest = max(v[2][0]["period"] for v in loaded.values())
+    before = max(v[2][1]["period"] for v in loaded.values() if v[2][0]["period"] == latest)
+    current = {k: v[:2] for k, v in loaded.items() if (v[2][0]["period"], v[2][1]["period"]) == (latest, before)}
+    calendar = split_calendar(before, latest)
+    factor, moved, unclear = corporate_actions(current, calendar)
+    for lab, (cur, prev, fl) in loaded.items():
+        m = compare(cur, prev, factor, moved) if lab in current else compare(cur, prev)
         results[lab] = (fl[0], fl[1], m)
         m2 = m.copy()
         m2.insert(0, "fund", lab)
@@ -192,18 +287,23 @@ def main():
 
     if not results:
         sys.exit("no fund could be processed")
-    latest = max(v[0]["period"] for v in results.values())
-    late = [k for k, v in results.items() if v[0]["period"] != latest]
+    late = [k for k in results if k not in current]
     allm = pd.concat(flat)
     every = allm
-    allm = allm[allm.period == latest]
+    allm = allm[allm.fund.isin(list(current)) & ~allm["name"].isin(unclear)]
     head("Consensus: funds that moved the same way (latest quarter vs prior)")
     print(f"Quarter {latest}. Funds compared: " + ", ".join(k for k in results if k not in late))
     if late:
-        print("Left out, no filing for that quarter yet: " + ", ".join(f"{k} ({results[k][0]['period']})" for k in late))
-    sp = allm[allm.split != 1].drop_duplicates("cusip")
-    if len(sp):
-        print("Adjusted for a likely stock split: " + ", ".join(f"{n} (x{f:g})" for n, f in zip(sp["name"], sp["split"])))
+        print("Left out, other quarters: " + ", ".join(f"{k} ({results[k][0]['period']})" for k in late))
+    names = allm.drop_duplicates("cusip").set_index("cusip")["name"]
+    if factor:
+        print("Adjusted for stock splits: " + ", ".join(f"{names.get(c, c)} (x{f:g})" for c, f in sorted(factor.items(), key=lambda x: str(names.get(x[0], x[0])))))
+    if calendar is None:
+        print("The split calendar could not be read: an unadjusted split may look like a purchase. Check big changes by hand.")
+    if moved:
+        print("Same company, new identifier, joined: " + ", ".join(sorted(str(names.get(d, d)) for d in moved.values())))
+    if unclear:
+        print("New identifier and a price that does not compare, left out of the tables below: " + ", ".join(sorted(unclear)))
     for title, mask, order in (
         ("Most funds ADDED (new position or more shares, over $1M est.)", allm.trade > 1e6, False),
         ("Most funds CUT or EXITED (over $1M est.)", allm.trade < -1e6, True),
