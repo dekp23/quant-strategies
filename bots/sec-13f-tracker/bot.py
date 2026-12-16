@@ -85,8 +85,9 @@ def holdings(cik, filing):
 
 
 SPLITS = [1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40, 50]
+MIN_SPLIT = math.log(1.2)  # smaller ones are stock dividends: the price cannot confirm them
 FIT = math.log(1.6)        # price move allowed on top of a split or an identifier change
-GENERIC = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LIMITED", "PLC", "HLDGS", "HLDG", "HOLDINGS", "HOLDING", "GROUP",
+GENERIC = {"INC", "CORP", "CORPORATION", "CO", "COMPANY", "LTD", "LT", "LIMITED", "PLC", "HLDGS", "HLDG", "HOLDINGS", "HOLDING", "GROUP",
            "GRP", "THE", "NEW", "DEL", "COM", "SA", "NV", "AG", "LP", "LLC", "CL", "A", "B", "S", "N", "V"}
 ABBREV = {"INDL": "INDUSTRIAL", "INDS": "INDUSTRIES", "PPTYS": "PROPERTIES", "TR": "TRUST", "TECHNOLOGIES": "TECH", "TECHNOLOGY": "TECH",
           "PHARMACEUTICALS": "PHARMA", "PHARMACEUTICAL": "PHARMA", "FINL": "FINANCIAL", "INTL": "INTERNATIONAL", "SVCS": "SERVICES",
@@ -94,14 +95,22 @@ ABBREV = {"INDL": "INDUSTRIAL", "INDS": "INDUSTRIES", "PPTYS": "PROPERTIES", "TR
 
 
 def name_key(name):
-    """Company name without spaces, punctuation and legal words: 'EXXON MOBIL CORP' and 'ExxonMobil Holdings' both give EXXONMOBIL."""
+    """Company name without punctuation and legal words: 'WILLIS LEASE FIN CORP' gives 'WILLIS LEASE FIN'."""
     words = re.sub(r"[^A-Z0-9 ]", " ", str(name).upper().replace("'", "")).split()
-    return "".join(ABBREV.get(w, w) for w in words if w not in GENERIC)
+    return " ".join(ABBREV.get(w, w) for w in words if w not in GENERIC)
 
 
 def same_company(a, b):
-    short, long_ = sorted((a, b), key=len)
-    return bool(short) and (short == long_ or (len(short) >= 8 and long_.startswith(short)))
+    """Equal apart from spaces (EXXON MOBIL, EXXONMOBIL), or the same words with some cut short (LEASE FIN, LEASE FINANCE).
+
+    Every word has to have a partner: SOUTHERN is not SOUTHERN STATES BANCSHARES.
+    """
+    if not a or not b:
+        return False
+    if a.replace(" ", "") == b.replace(" ", ""):
+        return True
+    x, y = a.split(), b.split()
+    return len(x) == len(y) and x[0] == y[0] and all(len(min(u, v, key=len)) >= 3 and (u.startswith(v) or v.startswith(u)) for u, v in zip(x, y))
 
 
 def split_calendar(start, end):
@@ -118,7 +127,7 @@ def split_calendar(start, end):
                 row = {str(k).lower(): v for k, v in r.items()}
                 sym = str(row.get("symbol") or row.get("ticker") or "")
                 old, new = float(row["old share worth"]), float(row["share worth"])
-                if "." not in sym and old > 0 and new > 0 and old != new:
+                if "." not in sym and old > 0 and new > 0 and abs(math.log(new / old)) > MIN_SPLIT:
                     out.append((name_key(row.get("company") or row.get("company name") or ""), new / old))
             if len(df) < 100:
                 break
@@ -144,6 +153,7 @@ def corporate_actions(pairs, calendar):
     px_now = (m.value / m.shares.where(m.shares > 0)).groupby(m.cusip).median()
     px_before = (m.value_p / m.shares_p.where(m.shares_p > 0)).groupby(m.cusip).median()
     g["key"] = g["name"].map(name_key)
+    g["joined"] = g["key"].str.replace(" ", "")
 
     def listed(key, px):
         hits = [f for k, f in calendar or [] if same_company(k, key) and abs(math.log(px * f)) < FIT]
@@ -168,14 +178,14 @@ def corporate_actions(pairs, calendar):
             factor[c] = f
     # an identifier that every fund dropped, and one with the same name that every fund started with
     gone, new = g[(g.now == 0) & (g.before > 0)], g[(g.before == 0) & (g.now > 0)]
-    g1, n1 = gone.groupby("key").filter(lambda x: len(x) == 1), new.groupby("key").filter(lambda x: len(x) == 1)
-    new_by_key = {k: c for c, k in n1.key.items() if len(k) >= 4}
-    for c, k in g1.key.items():
+    g1, n1 = gone.groupby("joined").filter(lambda x: len(x) == 1), new.groupby("joined").filter(lambda x: len(x) == 1)
+    new_by_key = {k: c for c, k in n1.joined.items() if len(k) >= 4}
+    for c, k in g1.joined.items():
         d = new_by_key.get(k)
         if d is None or min(g.before[c], g.now[d]) < min(2, len(pairs)):
             continue
         px = px_now[d] / px_before[c]
-        f = listed(k, px)
+        f = listed(g.key[d], px)
         if f is None and abs(math.log(px)) >= FIT:
             unclear.append(g["name"][d])
             continue

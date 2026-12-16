@@ -71,6 +71,8 @@ Run on a Windows PC with real data: 24 of 25 scripts finished. It confirmed the 
 | 40 | `aqr-carry-currency` | FRED's euro and sterling rates ended in January 2026, and the January rate was still traded in December | A currency is dropped once its rate is about three months overdue |
 | 41 | `insider-buys` | The header named two filing days, but the cap of 700 filings covered only the newest one | Cap 2,500, and the header names only the days that were read |
 
+A second run the same day confirmed the fixes on live data: 23 splits adjusted, Exxon joined, OKX perpetuals read, all 1,437 insider filings of the two days opened. CrowdStrike, Monster, Amphenol and Willis Lease were checked against company announcements. It also showed four smaller faults, now fixed: a 5% stock dividend of another company was matched to Southern Co, OKX's stock and gold perpetuals were not filtered out, prices below 0.0001 printed as 0, and a second run on one day overwrote the first memo.
+
 ### Strategy results of that run
 
 Net of 5 bps costs, one day of delay, only the years after publication. **Nothing passed, so the paper book is empty.**

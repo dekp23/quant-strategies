@@ -18,7 +18,7 @@ python bots/crypto-funding-oi/bot.py
 python bots/crypto-funding-oi/bot.py --exchange okx --top 30
 ```
 
-Binance lists stock, index and commodity perps too, they are skipped unless you pass `--include-tradfi`. Writes `bots/out/crypto-funding-oi_<date>.csv`.
+Binance and OKX list stock, index and commodity perps too, they are skipped unless you pass `--include-tradfi`. Writes `bots/out/crypto-funding-oi_<date>.csv`.
 
 ## Read the report
 

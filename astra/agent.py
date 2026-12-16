@@ -140,6 +140,13 @@ class Desk:
     def finish(self, memo):
         self.out.mkdir(parents=True, exist_ok=True)
         self.memo_path = self.out / "memo.md"
+        n = 1
+        while self.memo_path.exists():          # a second run on the same day keeps the first memo
+            older = self.out / f"memo_earlier_{n}.md"
+            if older.exists():
+                n += 1
+            else:
+                self.memo_path.rename(older)
         self.memo_path.write_text(memo.rstrip() + "\n\n" + self.verdict_table(), encoding="utf-8")
         self.finished = True
         return f"memo written to {self._rel(self.memo_path)}. The run is over."

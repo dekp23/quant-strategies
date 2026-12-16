@@ -42,6 +42,19 @@ def quote_volume(t):
     return float(coins) * float(t["last"]) if coins and t.get("last") else 0.0
 
 
+def is_tradfi(market):
+    """Stock, index, commodity, currency and bond perpetuals. Binance and OKX mark them in different fields."""
+    info = market.get("info") or {}
+    return ("TRADIFI" in str(info.get("contractType", "")) or info.get("underlyingType") in ("EQUITY", "COMMODITY", "INDEX")
+            or str(info.get("instCategory") or "1") != "1")
+
+
+def price_text(x):
+    if x >= 100:
+        return f"{x:,.1f}"
+    return f"{x:,.4f}".rstrip("0").rstrip(".") if x >= 0.01 else f"{x:.3g}" if x >= 1e-4 else f"{x:.2e}"
+
+
 def interval_hours(f, default=8.0):
     """Funding period in hours from ccxt's `interval` ('8h', '4h', '1h'). Returns (hours, known)."""
     s = str((f or {}).get("interval") or "").strip().lower()
@@ -68,7 +81,7 @@ def fetch_oi(ex, sym, px):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--exchange", default="auto", help="auto, binanceusdm, bybit or okx")
-    ap.add_argument("--include-tradfi", action="store_true", help="keep Binance's stock, index and commodity perps (default: crypto only)")
+    ap.add_argument("--include-tradfi", action="store_true", help="keep stock, index, commodity and currency perps (default: crypto only)")
     ap.add_argument("--top", type=int, default=20, help="top N perps by 24h quote volume (default 20)")
     a = ap.parse_args()
     names = ["binanceusdm", "bybit", "okx"] if a.exchange == "auto" else [a.exchange]
@@ -88,8 +101,7 @@ def main():
             continue
         if not t.get("last") or quote_volume(t) <= 0:
             continue
-        info = m.get("info") or {}
-        if not a.include_tradfi and ("TRADIFI" in str(info.get("contractType", "")) or info.get("underlyingType") in ("EQUITY", "COMMODITY", "INDEX")):
+        if not a.include_tradfi and is_tradfi(m):
             continue
         perps.append((s, quote_volume(t)))
     perps.sort(key=lambda x: -x[1])
@@ -112,7 +124,7 @@ def main():
     r = pd.DataFrame(rows)
     head(f"Perpetual funding and open interest on {name}")
     v = r.copy()
-    v["price"] = v.price.map(lambda x: f"{x:,.4f}".rstrip("0").rstrip(".") if x < 100 else f"{x:,.1f}")
+    v["price"] = v.price.map(price_text)
     v["chg_24h_pct"] = v.chg_24h_pct.map(lambda x: "-" if x != x or x is None else f"{x:+.1f}%")
     v["volume_24h"] = v.volume_24h.map(money)
     v["funding_pct"] = v.funding_pct.map(lambda x: "-" if x is None or x != x else f"{x:+.4f}%")

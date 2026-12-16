@@ -51,7 +51,9 @@ def test_13f_exact_multiple_is_evidence(script):
 @pytest.mark.parametrize("a,b,same", [
     ("EXXON MOBIL CORP", "ExxonMobil Holdings Corp", True), ("GATES INDL CORP PLC", "Gates Industrial Corporation plc", True),
     ("MONSTER BEVERAGE CORP NEW", "Monster Beverage Corporation", True), ("ELECTRONIC ARTS INC", "Electra Therapeutics", False),
-    ("KLA CORP", "Klaviyo, Inc.", False), ("COLUMBIA FINL INC", "Columbus Circle Cap", False)])
+    ("KLA CORP", "Klaviyo, Inc.", False), ("COLUMBIA FINL INC", "Columbus Circle Cap", False),
+    ("SOUTHERN CO", "Southern States Bancshares", False), ("WILLIS LEASE FIN CORP", "Willis Lease Finance Corporation", True),
+    ("ROCKWELL MED INC", "Rockwell Medical, Inc.", True), ("COLLPLANT BIOTECHNOLOGIES LT", "CollPlant Biotechnologies Ltd.", True)])
 def test_company_names(script, a, b, same):
     m = script("bots/sec-13f-tracker/bot.py")
     assert m.same_company(m.name_key(a), m.name_key(b)) is same
@@ -191,3 +193,27 @@ def test_13f_bot_end_to_end_on_a_fake_fund(script, monkeypatch, tmp_path, capsys
     m.main()
     out = capsys.readouterr().out
     assert "2026-09-30 vs 2026-06-30" in out and "stock splits: NV (x10)" in out and "calendar could not be read" in out
+
+
+def test_a_second_memo_keeps_the_first(desk, tmp_path):
+    for text in ("one", "two", "three"):
+        desk.call("finish", {"memo": text})
+    d = tmp_path / "out/astra/2026-01-02"
+    assert [(d / f).read_text().split()[0] for f in ("memo_earlier_1.md", "memo_earlier_2.md", "memo.md")] == ["one", "two", "three"]
+
+
+def test_crypto_only_filter_and_small_prices(script):
+    m = script("bots/crypto-funding-oi/bot.py")
+    assert m.is_tradfi({"info": {"instCategory": "3"}}) and m.is_tradfi({"info": {"underlyingType": "EQUITY"}})
+    assert not m.is_tradfi({"info": {"instCategory": "1"}}) and not m.is_tradfi({"info": {}})
+    assert [m.price_text(x) for x in (42949.4, 53.46, 0.0428, 0.0034567, 0.0000031)] == ["42,949.4", "53.46", "0.0428", "0.00346", "3.10e-06"]
+
+
+def test_split_calendar_reads_yahoo_columns(script, monkeypatch):
+    m = script("bots/sec-13f-tracker/bot.py")
+    import yfinance as yf
+    df = pd.DataFrame({"Company": ["CrowdStrike Holdings, Inc.", "Foreign", "Southern States", "Alight, Inc."],
+                       "Old Share Worth": [1, 1, 100, 20], "Share Worth": [4, 2, 105, 1]}, index=pd.Index(["CRWD", "X.NS", "SSBK", "ALIT"], name="Symbol"))
+    monkeypatch.setattr(m, "yf_session", lambda: None)
+    monkeypatch.setattr(yf, "Calendars", lambda session=None: type("C", (), {"get_splits_calendar": lambda self, **k: df})())
+    assert m.split_calendar("2026-06-30", "2026-09-30") == [("CROWDSTRIKE", 4.0), ("ALIGHT", 0.05)]
