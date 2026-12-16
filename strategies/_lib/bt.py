@@ -45,6 +45,7 @@ def run_weights(rets, targets, cost_bps=5.0, lag=1, ppy=252):
     """Rebalance to `targets` (rows = decision dates, columns = assets) and let weights drift between dates.
 
     Returns (net daily return Series, traded notional per year as a multiple of capital, buys plus sells).
+    cost_bps is one number, or a Series with a cost per column of rets.
     """
     rets = rets.fillna(0.0)
     cols = rets.columns
@@ -57,12 +58,12 @@ def run_weights(rets, targets, cost_bps=5.0, lag=1, ppy=252):
     w = np.zeros(len(cols))
     out = np.zeros(len(idx))
     traded = 0.0
-    cost = cost_bps / 1e4
+    cost = (cost_bps.reindex(cols).values if isinstance(cost_bps, pd.Series) else np.full(len(cols), float(cost_bps))) / 1e4
     for i in range(len(idx)):
         if i in reb:
-            t = np.abs(reb[i] - w).sum()
-            traded += t
-            out[i] -= t * cost
+            t = np.abs(reb[i] - w)
+            traded += t.sum()
+            out[i] -= float(t @ cost)
             w = reb[i].copy()
         if i + 1 < len(idx):
             r = R[i + 1]

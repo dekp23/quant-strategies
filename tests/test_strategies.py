@@ -11,7 +11,7 @@ from _lib import bt, data
 
 WITH_VERDICT = ["aqr-tsmom", "aqr-century-trend", "aqr-betting-against-beta", "aqr-momentum-rank", "aqr-carry-currency",
                 "bridgewater-all-weather", "turtle-trading", "pairs-trading-gatev", "avellaneda-lee-stat-arb",
-                "fama-french-factors", "bollerslev-variance-risk-premium", "thorp-kelly-sizing", "crypto-trend", "commodity-momentum"]
+                "fama-french-factors", "bollerslev-variance-risk-premium", "thorp-kelly-sizing", "crypto-trend", "commodity-momentum", "top-mix"]
 
 
 def run(script, slug, monkeypatch, tmp_path, *argv, prices_fn=synthetic.prices):

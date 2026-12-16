@@ -9,7 +9,7 @@ The date of today is given above this prompt. Use it for the folder `out/astra/<
 1. Create `out/astra/<date>/progress.md`. If it already exists, read it and continue from the first open line. Do not repeat finished steps.
 2. Read `skills/head-of-desk/SKILL.md` for the rules and the order.
 3. Run the 13 bots in the order of AGENTS.md. Save the full output of each in `out/astra/<date>/<name>.txt`. After each one update `progress.md`.
-4. Run the 14 strategies, then `thorp-kelly-sizing`, then `idea-lab` without arguments, then `paper-book`, in the order of AGENTS.md. If `paper-journal` says an account exists, run it with `follow` and then `mark`. Do the same for each output.
+4. Run the 15 strategies, then `thorp-kelly-sizing`, then `idea-lab` without arguments, then `paper-book`, in the order of AGENTS.md. If `paper-journal` says an account exists, run it with `follow` and then `mark`. Do the same for each output.
 5. For each strategy copy its `VERDICT` line. It is the pass test (see "The pass test" in AGENTS.md). Do not judge a strategy yourself and never turn a KILL or INSUFFICIENT into a PASS.
 6. Run `almgren-chriss-execution` only if `paper-book` has an order above 1% of a ticker's daily volume.
 7. Write `out/astra/<date>/memo.md` and stop.

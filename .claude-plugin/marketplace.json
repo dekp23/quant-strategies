@@ -4,13 +4,13 @@
     "name": "dekp23"
   },
   "metadata": {
-    "description": "Paper-trading research desk: 16 published strategies with costs and a post-publication pass test, a lab for your own ideas with locked years, futures contract sizing, a paper journal with loss limits, 13 data bots on public feeds and 10 desk guides for outside tools. A corrected fork of Carm1ne6/quant-strategies.",
-    "version": "3.1.0"
+    "description": "Paper-trading research desk: 17 strategies with costs and a post-publication pass test, a lab for your own ideas with locked years, futures contract sizing, a paper journal with loss limits, 13 data bots on public feeds and 10 desk guides for outside tools. A corrected fork of Carm1ne6/quant-strategies.",
+    "version": "3.2.0"
   },
   "plugins": [
     {
       "name": "quant-strategies",
-      "description": "43 skills: 16 strategies (aqr-tsmom, crypto-trend, commodity-momentum and more), 4 tools (idea-lab to test your own idea, futures-sizing, paper-book, paper-journal), 13 data bots (futures-curve, sec-13f-tracker and more) and 10 desk guides (instructions for outside tools, no code in this repo).",
+      "description": "44 skills: 17 strategies (aqr-tsmom, top-mix, crypto-trend, commodity-momentum and more), 4 tools (idea-lab to test your own idea, futures-sizing, paper-book, paper-journal), 13 data bots (futures-curve, sec-13f-tracker and more) and 10 desk guides (instructions for outside tools, no code in this repo).",
       "source": "./",
       "strict": false,
       "skills": [
@@ -42,6 +42,7 @@
         "./strategies/paper-book",
         "./strategies/paper-journal",
         "./strategies/thorp-kelly-sizing",
+        "./strategies/top-mix",
         "./strategies/turtle-trading",
         "./strategies/worldquant-101-alphas",
         "./bots/cftc-commodity-positioning",

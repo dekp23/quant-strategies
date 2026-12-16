@@ -1,6 +1,6 @@
 # quant-strategies (corrected fork)
 
-A paper-trading research desk you can run from a terminal or through an AI agent: 16 published strategy rules with costs and a fixed pass test, 13 bots on public data, a lab for testing your own ideas, and tools that size futures and keep a paper account.
+A paper-trading research desk you can run from a terminal or through an AI agent: 17 strategy rules with costs and a fixed pass test, 13 bots on public data, a lab for testing your own ideas, and tools that size futures and keep a paper account.
 
 This is a fork of [Carm1ne6/quant-strategies](https://github.com/Carm1ne6/quant-strategies) (MIT). The original had claims that its code did not back up and several errors in the numbers. [AUDIT.md](AUDIT.md) lists what was wrong, what changed and what is still open.
 
@@ -61,6 +61,7 @@ Each prints a backtest table, a `VERDICT` line and today's positions. "Published
 | [thorp-kelly-sizing](strategies/thorp-kelly-sizing/SKILL.md) | Thorp | 2006 | equal weight |
 | [commodity-momentum](strategies/commodity-momentum/SKILL.md) | Miffre, Rallis | 2007 | zero |
 | [crypto-trend](strategies/crypto-trend/SKILL.md) | Liu, Tsyvinski for the effect, this repo for the rule | 2021 | holding the coins |
+| [top-mix](strategies/top-mix/SKILL.md) | This repo, on two papers: a $500 mix of the strongest coins and commodities, with a paper trial | 2021 | holding all of them |
 | [worldquant-101-alphas](strategies/worldquant-101-alphas/SKILL.md) | Kakushadze, 86 of 101 formulas | 2016 | a signal scan, no pass test |
 | [almgren-chriss-execution](strategies/almgren-chriss-execution/SKILL.md) | Almgren, Chriss | 2000 | an execution tool, no pass test |
 
@@ -74,7 +75,7 @@ PASS needs all of these:
 2. costs included, and each close-based signal traded at the next day's close
 3. a t-stat of 2 or more on the excess return, or on the alpha when the strategy is long-only
 
-With 15 tests, pure noise shows at least one PASS about three times in ten. Treat a lone, narrow PASS as a reason to dig, not to trade.
+With 17 tests, pure noise shows at least one PASS about one time in three. Treat a lone, narrow PASS as a reason to dig, not to trade.
 
 ## Tools
 
