@@ -103,12 +103,16 @@ This does not prove that the published strategies are dead. It says that these s
 
 Added: `crypto-trend`, `commodity-momentum`, `idea-lab`, `futures-sizing`, `paper-journal`, `futures-curve`, `cftc-commodity-positioning`, `crypto-carry-monitor`. Shared code: a 365-day year for crypto, no unfinished crypto day, one calendar when crypto and stocks are mixed.
 
-The table above is from before this version. First live run on 16 December 2026, all nine scripts finished. **Both new strategies failed the pass test**, so the paper book stays empty:
+The table above is from before this version. First live run on 16 December 2026, all nine scripts finished. **Every new strategy failed the pass test**, so the paper book stays empty:
 
 | Strategy | From | Sharpe | t | Tested |
 |---|---|--:|--:|---|
 | crypto-trend | 2022 | 0.36 | 1.04 | alpha against holding the coins |
 | commodity-momentum | 2011 | 0.11 | 0.43 | against zero |
+| top-mix (version 3.2) | 2022 | -0.01 | -0.60 | alpha against holding everything |
+| top-mix-cash (version 3.2) | 2022 | 0.29 | 0.43 | alpha against holding everything |
+
+`top-mix` passed none of its 7 checks: $500 became $488, behind T-bills ($610) and SPY ($772), and better than only 42% of blind picks. Its paper trial started on 16 December 2026.
 
 The run showed one fault, now fixed: `futures-curve` ran while the market was open and compared live near months with older far months. On a day when gold fell 2% that made its yearly roll cost look larger than it was. It now uses the closes of one finished session and only contracts that traded.
 
