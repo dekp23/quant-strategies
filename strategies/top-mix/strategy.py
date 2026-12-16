@@ -2,6 +2,7 @@
 
     python strategies/top-mix/strategy.py                        the test suite on 2022 to today
     python strategies/top-mix/strategy.py trial --capital 500    start the paper trial, later the same command checks it
+    python strategies/top-mix/strategy.py mixes                  six known mixes against half SPY, half T-bills, since 2007
     python strategies/top-mix/strategy.py spy-bills              the plain alternative: SPY and T-bills in five splits since 2000
 
 The rule: at each month end take the 2 coins with the best last month and the 3 commodities with the best last 12
@@ -19,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import numpy as np
 import pandas as pd
+
+from scipy.stats import norm
 
 from _lib import bt, data
 
@@ -348,6 +351,71 @@ def trial(a):
     print("Taxes and spreads are not counted. The next trade is after the month ends: run this again then.")
 
 
+# ---------------------------------------------------------------- known mixes against the plain one
+
+# Fixed before any result was seen. Known recipes with round numbers: searching for the best weights would find the luckiest ones.
+# What is missing to 100% is in T-bills.
+BASE = "50% SPY, 50% T-bills"
+MIXES = {
+    BASE: dict(SPY=0.5),
+    "60/40, US": dict(SPY=0.6, IEF=0.4),
+    "60/40, world": dict(SPY=0.3, EFA=0.3, IEF=0.4),
+    "50/50 SPY, Treasuries": dict(SPY=0.5, IEF=0.5),
+    "Permanent Portfolio": dict(SPY=0.25, TLT=0.25, GLD=0.25),
+    "All Weather, public version": dict(SPY=0.3, TLT=0.4, IEF=0.15, GLD=0.075, DBC=0.075),
+    "SPY with 10-month trend": "trend",
+}
+
+
+def mix_weights(px, dates):
+    """{mix: weights on the decision dates}. The trend rule holds SPY only while its month-end price is above its 10-month average."""
+    out = {}
+    for name, w in MIXES.items():
+        if w == "trend":
+            me = px["SPY"].reindex(dates)
+            out[name] = (me > me.rolling(10).mean()).astype(float).to_frame("SPY")
+        else:
+            out[name] = pd.DataFrame(w, index=dates)
+    return out
+
+
+def mixes(a):
+    px = data.prices(["SPY", "EFA", "IEF", "TLT", "GLD", "DBC"], "2006-07-03")
+    rf = data.risk_free_daily(px.index)
+    ex = px.pct_change(fill_method=None).sub(rf, axis=0)
+    every = bt.rebalance_dates(px.index, px.index[0])
+    first = max(px.apply(pd.Series.first_valid_index).max(), every[9])      # all funds exist, and ten month ends for the trend
+    W = {k: w[w.index >= first] for k, w in mix_weights(px, every).items()}
+    R, T = {}, {}
+    for k, w in W.items():
+        r, T[k] = bt.run_weights(ex, w, a.etf_bps, 1)
+        R[k] = r + rf.reindex(r.index)
+    base = R[BASE]
+    half = base.index[len(base) // 2]
+    bar = float(norm.ppf(1 - 0.025 / (len(MIXES) - 1)))
+    sharpe = lambda r: bt.metrics(r, rf=rf)["sharpe"]
+    rows, test = {}, {}
+    for k, r in R.items():
+        m, y = bt.metrics(r, rf=rf), one_year(r)
+        full = r[r.index.year < r.index[-1].year]
+        full = full[full.index.year > full.index[0].year]
+        by = (1 + full).groupby(full.index.year).prod() - 1
+        rows[k] = {"a year": f"{m['cagr']:.1%}", f"${a.capital:,.0f} became": f"${np.prod(1 + r) * a.capital:,.0f}", "worst fall": f"{m['maxdd']:.0%}", "worst year": f"{by.min():+.0%} ({by.idxmin()})",
+                   "loss in a year": f"{(y < 1).mean():.0%}", "return per risk": f"{m['sharpe']:.2f}"}
+        if k != BASE:
+            t = bt.holdout_stats(r, 0, rf, base, start="1900-01-01")["t"]
+            h = [sharpe(x[x.index < half]) - sharpe(base[base.index < half]) if i == 0 else sharpe(x[x.index >= half]) - sharpe(base[base.index >= half]) for i, x in enumerate((r, r))]
+            test[k] = {"t-stat": f"{t:.2f}", f"first half, to {half.year}": f"{h[0]:+.2f}", "second half": f"{h[1]:+.2f}", "better in both": "yes" if min(h) > 0 else "NO",
+                       "proven better": "yes" if t >= bar and min(h) > 0 else "NO"}
+    print(f"Known mixes, {base.index[0].date()} to {base.index[-1].date()}, monthly, dividends included, {a.etf_bps / 100:g}% per trade, no taxes\n")
+    print(pd.DataFrame(rows).T.to_string())
+    print(f"\nAgainst {BASE}: t-stat of what the mix earned beyond its share of the stock market, and the difference in return per risk\n")
+    print(pd.DataFrame(test).T.to_string())
+    print(f"\n\"Proven better\" needs a t-stat of {bar:.2f}, above 2 because {len(MIXES) - 1} mixes were tried, and a better return per risk in both halves.")
+    print("return per risk = yearly return above T-bills divided by the yearly swings (Sharpe ratio).")
+    print("Known problem: bonds gained from falling rates until 2020, and gold had one of its best runs. Neither has to repeat.")
+
+
 # ---------------------------------------------------------------- the plain alternative
 
 def spy_bills(a):
@@ -375,7 +443,7 @@ def spy_bills(a):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("command", nargs="?", choices=["suite", "trial", "spy-bills"], default="suite")
+    p.add_argument("command", nargs="?", choices=["suite", "trial", "spy-bills", "mixes"], default="suite")
     p.add_argument("--capital", type=float, default=500.0, help="dollars (default %(default)s)")
     p.add_argument("--coin-bps", type=float, default=90.0, help="cost of a coin trade (default %(default)s: Coinbase Advanced, smallest accounts, December 2026)")
     p.add_argument("--etf-bps", type=float, default=10.0, help="cost of an ETF trade (default %(default)s)")
@@ -386,7 +454,7 @@ def main():
         sys.exit("--spy-share is a percentage from 0 to 100")
     if a.capital <= 0:
         sys.exit("--capital must be positive")
-    {"suite": suite, "trial": trial, "spy-bills": spy_bills}[a.command](a)
+    {"suite": suite, "trial": trial, "spy-bills": spy_bills, "mixes": mixes}[a.command](a)
 
 
 if __name__ == "__main__":
